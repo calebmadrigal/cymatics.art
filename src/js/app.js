@@ -324,6 +324,46 @@ $('hideControlPanelButton').addEventListener('click', () => set_sidebar_open(fal
 $('openControlPanelButton').addEventListener('click', () => set_sidebar_open(true));
 $('mobileMenuButton').addEventListener('click', () => { const open = $('navigation').classList.toggle('menu-open'); $('mobileMenuButton').setAttribute('aria-expanded', String(open)); });
 
+// Keep the normal sidebar state so leaving fullscreen restores the prior layout.
+let fullscreenRequested = false;
+function set_fullscreen_layout(active) {
+    const changed = document.body.classList.contains('fullscreen-mode') !== active;
+    document.body.classList.toggle('fullscreen-mode', active);
+    $('fullscreenButton').setAttribute('aria-pressed', String(active));
+    $('fullscreenButton').setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+    $('fullscreenButton').title = active ? 'Exit fullscreen (Esc)' : 'Enter fullscreen';
+    if (active) { $('navigation').classList.remove('menu-open'); $('mobileMenuButton').setAttribute('aria-expanded', 'false'); }
+    if (changed && !document.querySelector('dialog[open]')) $('fullscreenButton').focus({ preventScroll: true });
+    request_render();
+}
+async function exit_fullscreen() {
+    fullscreenRequested = false; set_fullscreen_layout(false);
+    if (document.fullscreenElement === document.documentElement) {
+        try { await document.exitFullscreen(); }
+        catch { fullscreenRequested = document.fullscreenElement === document.documentElement; set_fullscreen_layout(fullscreenRequested); }
+    }
+}
+async function enter_fullscreen() {
+    fullscreenRequested = true; set_fullscreen_layout(true);
+    try {
+        if (document.documentElement.requestFullscreen && document.fullscreenEnabled !== false) {
+            await document.documentElement.requestFullscreen();
+            if (!fullscreenRequested) await exit_fullscreen();
+        }
+    } catch {} // The full-view layout also works in browsers without native fullscreen.
+}
+$('fullscreenButton').addEventListener('click', () => {
+    if (document.body.classList.contains('fullscreen-mode')) exit_fullscreen(); else enter_fullscreen();
+});
+document.addEventListener('fullscreenchange', () => {
+    if (document.fullscreenElement === document.documentElement) {
+        if (fullscreenRequested) set_fullscreen_layout(true); else exit_fullscreen();
+    } else { fullscreenRequested = false; set_fullscreen_layout(false); }
+});
+document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && document.body.classList.contains('fullscreen-mode')) exit_fullscreen();
+});
+
 function download_blob(blob, filename) {
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();

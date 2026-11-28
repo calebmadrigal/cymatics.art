@@ -136,3 +136,11 @@ Add the margin field in the Save dialog to also work with image saving.
 Add a Maximum reflections field in the Boundary section, defaulting to 2. Allow 0–8 for polygons and higher counts for Binary Split, with a total path budget. Bump to version 1.1.3.
 
 
+## Prompt 17 (executed with ChatGPT Sol 6.1 High)
+
+Add a full screen mode. Make it where the full screen button is below all the other buttons in the main view (below the goto button). Escape should exit full screen mode, and the side panel and top navigation bar should be hidden in full screen mode.
+
+## Prompt 18 (executed with ChatGPT Sol 6.1 High)
+
+Fix bug on the full screen icon button - on initial page load, both the full screen and collapse icons are visible (but it works only showing the one icon when in full screen mode and when again collapsed). Bump to version 1.1.4.
+
