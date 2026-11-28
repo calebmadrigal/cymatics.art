@@ -3,7 +3,7 @@ import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
 import { TAU, MAX_RESONATORS, default_config, config_with_patch, validate_config, validate_resonator, generate_resonators,
-    build_sources, rotated_resonators, inside_boundary, screen_to_world, phase_at_step, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cymatics.js';
+    build_sources, reflection_limit, rotated_resonators, inside_boundary, screen_to_world, phase_at_step, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cymatics.js';
 import { create_renderer } from './cymatics_glsl.js';
 import { add_png_config, read_png_config } from './png.js';
 import { supported_video_formats, video_export_formats, video_plan, video_phase, even_video_dimensions, video_filename, record_video } from './video.js';
@@ -110,6 +110,7 @@ function sync_ui(cfg) {
     $('radiusField').hidden = cfg.boundary === 'Rectangle';
     $('radius').disabled = cfg.boundary === 'None';
     $('boundaryRotationDegrees').disabled = cfg.boundary === 'None';
+    $('maxReflections').max = reflection_limit(cfg); $('maxReflections').disabled = cfg.boundary === 'None';
     const playing = cfg.phaseMode === 'animated';
     $('playPauseButton').setAttribute('aria-label', playing ? 'Pause' : 'Play');
     $('playPauseButton').title = playing ? 'Pause' : 'Play';
@@ -138,8 +139,10 @@ function sync_ui(cfg) {
     }
     $('addResonatorButton').disabled = cfg.resonators_list.length >= MAX_RESONATORS;
     $('removeResonatorButton').disabled = cfg.resonators_list.length <= 1;
-    const nextSceneKey = JSON.stringify([cfg.resonators_list, cfg.resonatorRotationDegrees, cfg.boundary, cfg.radius, cfg.sides, cfg.boundaryRotationDegrees, cfg.boundaryWidth, cfg.boundaryHeight]);
+    const nextSceneKey = JSON.stringify([cfg.resonators_list, cfg.resonatorRotationDegrees, cfg.boundary, cfg.radius, cfg.sides, cfg.boundaryRotationDegrees, cfg.boundaryWidth, cfg.boundaryHeight, cfg.maxReflections]);
     if (sceneKey !== nextSceneKey) { sceneKey = nextSceneKey; scene = build_sources(cfg); }
+    const budgetHint = cfg.boundary === 'None' ? 'No boundary reflections.' : scene.limited ? `Using ${scene.effectiveDepth} of ${scene.requestedDepth} reflections: deeper complete levels exceed the ${scene.pathBudget.toLocaleString()}-path budget (${scene.pathCount.toLocaleString()} paths in use).` : `${scene.pathCount.toLocaleString()} / ${scene.pathBudget.toLocaleString()} total paths · up to ${scene.effectiveDepth} reflections.`;
+    if ($('reflectionBudgetHint').textContent !== budgetHint) $('reflectionBudgetHint').textContent = budgetHint;
     update_position_preview(cfg); update_color_preview(cfg);
     request_render();
 }

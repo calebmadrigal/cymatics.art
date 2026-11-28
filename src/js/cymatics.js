@@ -3,6 +3,9 @@
 export const TAU = 2 * Math.PI;
 export const MAX_RESONATORS = 32;
 export const MAX_SIDES = 128;
+export const MAX_POLYGON_REFLECTIONS = 8;
+export const MAX_SPLIT_REFLECTIONS = 256;
+export const MAX_TOTAL_PATHS = 8192;
 export const WAVEFORMS = ['sinc', 'sine', 'square', 'sawtooth', 'triangle'];
 export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
 
@@ -27,7 +30,7 @@ export function default_config() {
         numResonators: 2, distance: 1.5, amplitude: 1, frequency: 2,
         phase_multiplier: -1, waveform: 'sinc', combineOperator: '+',
         resonatorRotationDegrees: 0, boundaryRotationDegrees: 0,
-        boundary: 'Binary Split', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6,
+        boundary: 'Binary Split', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, maxReflections: 2,
         phaseMode: 'animated', phase: 0, steps: 30, speed: 30,
         fuzzyLevel: 22, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
         backgroundColor: '#0e1116',
@@ -41,7 +44,9 @@ export function default_config() {
 
 // Overrides stay at the user's selected values until explicitly changed.
 export function config_with_patch(cfg, patch) {
-    return { ...cfg, ...patch };
+    const next = { ...cfg, ...patch };
+    if (Object.hasOwn(patch, 'boundary') && !Object.hasOwn(patch, 'maxReflections')) next.maxReflections = Math.min(next.maxReflections ?? 2, reflection_limit(next));
+    return next;
 }
 
 function number(value, name, min = -1e6, max = 1e6, integer = false) {
@@ -72,6 +77,7 @@ export function validate_config(input) {
     for (const key of Object.keys(cfg)) {
         if (Object.hasOwn(input, key)) cfg[key] = input[key];
     }
+    if (!Object.hasOwn(input, 'maxReflections')) cfg.maxReflections = cfg.boundary === 'Circle' || (cfg.boundary === 'Custom' && cfg.sides > 12) ? 1 : 2;
     for (const key of ['advanced', 'reverseColor', 'invertColor']) {
         if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
     }
@@ -86,6 +92,7 @@ export function validate_config(input) {
     number(cfg.boundaryWidth, 'Rectangle width', 0.001, 10000);
     number(cfg.boundaryHeight, 'Rectangle height', 0.001, 10000);
     number(cfg.sides, 'Sides', 3, MAX_SIDES, true);
+    number(cfg.maxReflections, 'Maximum reflections', 0, reflection_limit(cfg), true);
     number(cfg.phase, 'Phase', 0, TAU);
     number(cfg.steps, 'Steps', 1, 10000, true);
     number(cfg.speed, 'Speed', 0.1, 120);
@@ -156,25 +163,45 @@ export function inside_boundary(p, geometry, radius) {
     return geometry.edges.every(([a, b]) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-7);
 }
 
+export function reflection_limit(cfg) {
+    return cfg.boundary === 'Binary Split' ? MAX_SPLIT_REFLECTIONS : MAX_POLYGON_REFLECTIONS;
+}
+
+export function reflection_plan(cfg, geometry = boundary_geometry(cfg)) {
+    const requestedDepth = cfg.maxReflections ?? (geometry.edges.length > 12 ? 1 : 2);
+    number(requestedDepth, 'Maximum reflections', 0, reflection_limit(cfg), true);
+    const resonators = cfg.resonators_list.length, walls = geometry.edges.length;
+    let effectiveDepth = 0, pathCount = resonators, nextOrder = resonators * walls;
+    for (let depth = 1; walls && depth <= requestedDepth; depth++) {
+        if (pathCount + nextOrder > MAX_TOTAL_PATHS) break;
+        pathCount += nextOrder; effectiveDepth = depth;
+        nextOrder *= walls - 1;
+    }
+    return { requestedDepth, effectiveDepth, pathCount, pathBudget: MAX_TOTAL_PATHS, limited: walls > 0 && effectiveDepth < requestedDepth };
+}
+
 export function build_sources(cfg) {
-    const geometry = boundary_geometry(cfg);
-    const sources = [];
-    for (const resonator of rotated_resonators(cfg)) {
-        sources.push({ ...resonator, order: 0 });
-        for (const [j, edge] of geometry.edges.entries()) {
-            const image = reflect_point(resonator, edge);
-            sources.push({ ...resonator, ...image, order: 1, edge, infinite: geometry.kind === 2 });
-            // Two-bounce paths for named polygons / the parallel split. Larger
-            // custom polygons and the 64-facet circle use one-bounce paths.
-            if (geometry.edges.length > 12) continue;
-            for (const [k, nextEdge] of geometry.edges.entries()) {
-                if (j === k) continue;
-                sources.push({ ...resonator, ...reflect_point(image, nextEdge), order: 2, edge: nextEdge, infinite: geometry.kind === 2,
-                    previousEdge: edge.map(p => reflect_point(p, nextEdge)) });
-            }
+    const geometry = boundary_geometry(cfg), plan = reflection_plan(cfg, geometry);
+    const sources = [], infinite = geometry.kind === 2;
+    function append_reflections(resonator, parent, previousWall) {
+        if (parent.order >= plan.effectiveDepth) return;
+        for (const [wall, edge] of geometry.edges.entries()) {
+            if (wall === previousWall) continue;
+            const image = reflect_point(parent, edge);
+            // Unfold every earlier wall into the newest image's coordinate system.
+            // Parallel walls are equally spaced: their first/last crossings imply all middle crossings.
+            const previous = infinite && parent.pathEdges.length > 1 ? [parent.pathEdges.at(-1)] : parent.pathEdges;
+            const pathEdges = [edge, ...previous.map(prior => prior.map(p => reflect_point(p, edge)))];
+            const source = { ...resonator, ...image, order: parent.order + 1, pathEdges, edge, previousEdge: pathEdges[1], infinite };
+            sources.push(source);
+            append_reflections(resonator, source, wall);
         }
     }
-    return { sources, geometry };
+    for (const resonator of rotated_resonators(cfg)) {
+        const direct = { ...resonator, order: 0, pathEdges: [] };
+        sources.push(direct); append_reflections(resonator, direct, -1);
+    }
+    return { sources, geometry, ...plan };
 }
 
 const cross = (ax, ay, bx, by) => ax * by - ay * bx;
@@ -191,9 +218,14 @@ export function intersection_parameter(p, source, edge, infinite = false) {
 
 export function visible_source(p, s) {
     if (!s.order) return true;
-    const t = intersection_parameter(p, s, s.edge, s.infinite);
-    if (t < 0) return false;
-    return s.order < 2 || intersection_parameter(p, s, s.previousEdge, s.infinite) > t + 1e-7;
+    const edges = s.pathEdges || (s.order === 1 ? [s.edge] : [s.edge, s.previousEdge]);
+    let previous = -1;
+    for (const edge of edges) {
+        const t = intersection_parameter(p, s, edge, s.infinite);
+        if (t < 0 || t <= previous + 1e-7) return false;
+        previous = t;
+    }
+    return true;
 }
 
 export function wave_value(distance, s, phase) {

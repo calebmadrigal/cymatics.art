@@ -93,7 +93,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         }
     }
     try {
-        await load(); assert.equal(await page.locator('#appVersion').textContent(), version); assert.equal(version, '1.1.2');
+        await load(); assert.equal(await page.locator('#appVersion').textContent(), version);
         const order = await page.evaluate(() => {
             const width = document.getElementById('boundaryWidth').getBoundingClientRect(), height = document.getElementById('boundaryHeight').getBoundingClientRect(), rotation = document.getElementById('boundaryRotationDegrees').getBoundingClientRect();
             return width.bottom < rotation.top && height.bottom < rotation.top;

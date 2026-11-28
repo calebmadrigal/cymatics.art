@@ -1,7 +1,24 @@
 // GLSL field renderer. Source records live in a floating-point texture so that
 // Basic/Advanced changes do not require recompiling fragment shaders.
 import { getMatplotlibColormap } from './ga_color.js';
-import { WAVEFORMS, sample_range } from './cymatics.js';
+import { WAVEFORMS, sample_range, MAX_POLYGON_REFLECTIONS, MAX_TOTAL_PATHS } from './cymatics.js';
+
+const SOURCE_TEXELS = 2 + MAX_POLYGON_REFLECTIONS;
+const SOURCE_ROWS = 256;
+
+// Tile records so the 8,192-path budget fits even small WebGL 2 texture limits.
+export function source_texture_data(scene) {
+    if (!scene.sources.length || scene.sources.length > MAX_TOTAL_PATHS) throw new Error('Reflection scene exceeds the total path budget.');
+    const height = Math.min(SOURCE_ROWS, scene.sources.length), width = SOURCE_TEXELS * Math.ceil(scene.sources.length / height);
+    const records = new Float32Array(width * height * 4);
+    scene.sources.forEach((source, i) => {
+        const offset = ((i % height) * width + Math.floor(i / height) * SOURCE_TEXELS) * 4;
+        records.set([source.x, source.y, source.amplitude, source.frequency, source.phase_multiplier, source.phase_offset, WAVEFORMS.indexOf(source.waveform), source.order], offset);
+        const edges = source.pathEdges || (source.order ? [source.edge, source.previousEdge].filter(Boolean) : []);
+        edges.forEach(([a, b], bounce) => records.set([a.x, a.y, b.x, b.y], offset + 8 + bounce * 4));
+    });
+    return { records, width, height };
+}
 
 const VERTEX_SRC = `#version 300 es
 void main() {
@@ -12,7 +29,8 @@ void main() {
 export const FRAGMENT_SRC = `#version 300 es
 precision highp float;
 precision highp int;
-uniform sampler2D uSources;
+uniform highp sampler2D uSources;
+uniform int uSourceRows;
 uniform sampler2D uColormap;
 uniform int uCount;
 uniform int uOperator;
@@ -40,6 +58,9 @@ float intersectRay(vec2 p, vec2 s, vec4 edge) {
     float t = cross2(edge.xy - p, e) / den;
     float u = cross2(edge.xy - p, d) / den;
     return t >= 0.0 && t < 1.0 && (uBoundary == 2 || (u >= -1e-7 && u < 1.0 - 1e-7)) ? t : -1.0;
+}
+vec4 sourceRecord(int index, int record) {
+    return texelFetch(uSources, ivec2((index / uSourceRows) * ${SOURCE_TEXELS} + record, index % uSourceRows), 0);
 }
 float wave(float distanceToSource, vec4 data, vec4 info) {
     float radial = TAU * data.w * distanceToSource;
@@ -82,14 +103,21 @@ void main() {
     if (!inside) { outColor = uTransparentOutside ? vec4(0.0) : vec4(uBackgroundColor, 1.0); return; }
     float value = 0.0;
     bool first = true;
-    for (int i = 0; i < 8192; i++) {
+    for (int i = 0; i < ${MAX_TOTAL_PATHS}; i++) {
         if (i >= uCount) break;
-        vec4 data = texelFetch(uSources, ivec2(0, i), 0);
-        vec4 info = texelFetch(uSources, ivec2(1, i), 0);
+        vec4 data = sourceRecord(i, 0);
+        vec4 info = sourceRecord(i, 1);
         if (info.w > 0.5) {
-            float t = intersectRay(p, data.xy, texelFetch(uSources, ivec2(2, i), 0));
-            if (t < 0.0) continue;
-            if (info.w > 1.5 && intersectRay(p, data.xy, texelFetch(uSources, ivec2(3, i), 0)) <= t + 1e-7) continue;
+            int checks = uBoundary == 2 ? min(2, int(info.w)) : int(info.w);
+            float previous = -1.0;
+            bool visible = true;
+            for (int bounce = 0; bounce < ${MAX_POLYGON_REFLECTIONS}; bounce++) {
+                if (bounce >= checks) break;
+                float t = intersectRay(p, data.xy, sourceRecord(i, 2 + bounce));
+                if (t < 0.0 || t <= previous + 1e-7) { visible = false; break; }
+                previous = t;
+            }
+            if (!visible) continue;
         }
         float v = wave(length(p - data.xy), data, info);
         if (first) value = v;
@@ -128,7 +156,7 @@ export function create_renderer(canvas, { transparentOutside = false } = {}) {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const uniforms = {};
-    for (const name of ['Sources', 'Colormap', 'Count', 'Operator', 'Boundary', 'EdgeCount', 'Edges', 'Resolution', 'Center', 'Height', 'Rotation', 'Radius', 'SplitNormal', 'BackgroundColor', 'Phase', 'Fuzzy', 'Range', 'TransparentOutside']) {
+    for (const name of ['Sources', 'SourceRows', 'Colormap', 'Count', 'Operator', 'Boundary', 'EdgeCount', 'Edges', 'Resolution', 'Center', 'Height', 'Rotation', 'Radius', 'SplitNormal', 'BackgroundColor', 'Phase', 'Fuzzy', 'Range', 'TransparentOutside']) {
         uniforms[name] = gl.getUniformLocation(program, 'u' + name + (name === 'Edges' ? '[0]' : ''));
     }
     const sourceTexture = gl.createTexture(), colorTexture = gl.createTexture();
@@ -145,15 +173,10 @@ export function create_renderer(canvas, { transparentOutside = false } = {}) {
         draw(cfg, scene) {
             gl.useProgram(program);
             if (previousScene !== scene) {
-                const records = new Float32Array(scene.sources.length * 16);
-                scene.sources.forEach((r, i) => {
-                    records.set([r.x, r.y, r.amplitude, r.frequency, r.phase_multiplier, r.phase_offset, WAVEFORMS.indexOf(r.waveform), r.order], i * 16);
-                    for (const [offset, edge] of [[8, r.edge], [12, r.previousEdge]]) {
-                        if (edge) records.set([edge[0].x, edge[0].y, edge[1].x, edge[1].y], i * 16 + offset);
-                    }
-                });
+                const data = source_texture_data(scene);
                 texture(0, sourceTexture);
-                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 4, scene.sources.length, 0, gl.RGBA, gl.FLOAT, records);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, data.width, data.height, 0, gl.RGBA, gl.FLOAT, data.records);
+                gl.uniform1i(uniforms.SourceRows, data.height);
                 const edges = new Float32Array(128 * 4);
                 scene.geometry.edges.forEach(([a, b], i) => edges.set([a.x, a.y, b.x, b.y], i * 4));
                 gl.uniform4fv(uniforms.Edges, edges);

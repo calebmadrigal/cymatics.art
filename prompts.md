@@ -131,3 +131,8 @@ Under the crop to boundary save option, add a margin option that defaults to 0, 
 Add the margin field in the Save dialog to also work with image saving.
 
 
+## Prompt 16 (executed with ChatGPT Sol 6.1 High)
+
+Add a Maximum reflections field in the Boundary section, defaulting to 2. Allow 0–8 for polygons and higher counts for Binary Split, with a total path budget. Bump to version 1.1.3.
+
+

@@ -135,7 +135,7 @@ const { Input, BlobSource, MP4, WEBM } = require('mediabunny');
             await exportClip(webm || !supportsMP4 ? 'webm' : 'mp4', 1, 320, 180, null, true);
         }
         console.log('PASS source tags in MP4/WebM live-recording fallback, preserving decoded frames');
-        const croppedURL = new URL(url); croppedURL.searchParams.set('config', JSON.stringify({ ...cfg, boundary: 'Circle', radius: 2, yHeight: 6, backgroundColor: '#123456' }));
+        const croppedURL = new URL(url); croppedURL.searchParams.set('config', JSON.stringify({ ...cfg, boundary: 'Circle', maxReflections: 1, radius: 2, yHeight: 6, backgroundColor: '#123456' }));
         await page.goto(croppedURL.href); await page.waitForFunction(() => document.getElementById('renderStatus').textContent.includes('reflected paths'));
         baseline = await configSnapshot();
         await openVideo(); assert.equal(await page.locator('#cropBoundary').isChecked(), true);
