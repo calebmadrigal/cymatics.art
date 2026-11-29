@@ -1,6 +1,6 @@
 // GPU cellular automaton: ping-pong floating-point displacement/velocity textures.
 import { getMatplotlibColormap } from './ga_color.js';
-import { grid_domain, initial_state, kernel_weights, rotated_sources, source_drive, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
+import { grid_domain, initial_state, kernel_weights, rotated_sources, source_drive, source_playing_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
 const VERTEX = `#version 300 es
 void main() { vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.-1.,0.,1.); }`;
 const COMMON = `
@@ -122,7 +122,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
     if(!gl||!gl.getExtension('EXT_color_buffer_float')) throw new Error('Particles needs WebGL 2 with floating-point color buffers. Try a current browser with hardware acceleration enabled.');
     const stepProgram=program(gl,STEP_SHADER), displayProgram=program(gl,DISPLAY_SHADER);
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
-    let textures=[], buffers=[], domainTexture, kernelTexture, colorTexture=gl.createTexture(), domain, cfg, step=0, current=0, previousColors='', cachedRange=null;
+    let textures=[], buffers=[], domainTexture, kernelTexture, colorTexture=gl.createTexture(), domain, cfg, step=0, sourceStep=0, current=0, previousColors='', cachedRange=null;
     function bind(unit,texture,linear=false) {
         gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,texture);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,linear?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,linear?gl.LINEAR:gl.NEAREST);
@@ -151,8 +151,10 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         gl,
         get domain() { return domain; },
         get step() { return step; },
+        get sourceStep() { return sourceStep; },
+        configure(next) { cfg=next; },
         reset(next,snapshot=null) {
-            cfg=next; clear_state(); domain=grid_domain(cfg); current=0; step=snapshot?cfg.step:0; cachedRange=null;
+            cfg=next; clear_state(); domain=grid_domain(cfg); current=0; step=snapshot?cfg.step:0; sourceStep=snapshot?(cfg.sourceStep??source_step_at(cfg,step)):0; cachedRange=null;
             const state=snapshot?decode_snapshot(snapshot):initial_state(cfg,domain);
             for(let i=0;i<2;i++) {
                 const texture=gl.createTexture(); bind(0,texture); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,domain.width,domain.height,0,gl.RGBA,gl.FLOAT,state);
@@ -169,12 +171,14 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
             gl.uniform1f(u.SourceRadius,cfg.sourceRadius); gl.uniform1f(u.Gain,Math.min(cfg.reflectionPower/100,10000));
             gl.uniform1f(u.Coupling,cfg.coupling); gl.uniform1f(u.Damping,cfg.damping); gl.uniform1i(u.Diffusion,cfg.cellRule==='Gaussian diffusion');
             const sources=rotated_sources(cfg).filter(r=>{ const c=world_cell(r,domain),i=cell_index(c.x,c.y,domain); return i>=0&&domain.mask[i]; });
-            gl.uniform1i(u.SourceCount,sources.length); gl.viewport(0,0,domain.width,domain.height);
+            gl.viewport(0,0,domain.width,domain.height);
             for(let n=0;n<count;n++) {
+                const active=source_playing_at(cfg,step);
+                gl.uniform1i(u.SourceCount,active?sources.length:0);
                 const data=new Float32Array(32*4);
-                sources.forEach((r,i)=>data.set([(r.x-domain.minX)/domain.cellSize-.5,(r.y-domain.minY)/domain.cellSize-.5,source_drive(r,step+1,cfg),0],i*4));
+                sources.forEach((r,i)=>data.set([(r.x-domain.minX)/domain.cellSize-.5,(r.y-domain.minY)/domain.cellSize-.5,source_drive(r,sourceStep+1,cfg),0],i*4));
                 gl.uniform4fv(u.Sources,data); bind(0,textures[current]); gl.bindFramebuffer(gl.FRAMEBUFFER,buffers[1-current]); gl.drawArrays(gl.TRIANGLES,0,3);
-                current=1-current; step++;
+                current=1-current; step++; if(active) sourceStep++;
             }
             cachedRange=null; gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         },

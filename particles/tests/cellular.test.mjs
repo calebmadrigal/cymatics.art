@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { default_config, validate_config, validate_source, preset_kernel, resize_kernel, kernel_weights, grid_domain, initial_state, step_cpu, reflected_sample, source_drive, circle_points, encode_snapshot, decode_snapshot, world_cell, cell_index, TAU } from '../src/js/cellular.js';
+import { default_config, validate_config, validate_source, preset_kernel, resize_kernel, kernel_weights, grid_domain, initial_state, step_cpu, reflected_sample, source_drive, circle_points, encode_snapshot, decode_snapshot, generate_sources, record_source_toggle, source_playing_at, source_step_at, world_cell, cell_index, TAU } from '../src/js/cellular.js';
 import { add_png_config, read_png_config } from '../src/js/png.js';
 import { video_plan } from '../src/js/video.js';
 const near=(a,b,t=1e-5)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
@@ -72,7 +72,7 @@ test('snapshot and PNG round trips retain displacement, velocity and step exactl
 });
 test('invalid geometry, rules, source values, state and grid dimensions cannot reach the GPU',()=>{
     const cfg=config();
-    for(const patch of [{gridWidth:0},{gridHeight:513},{kernelWidth:2.5},{reflectionPower:-1},{reflectionPower:Infinity},{starting_points:[{x:0,y:0,value:NaN}]},{waves_list:[{...cfg.waves_list[0],x:'2'}]},{speed:0},{steps:0},{damping:-1},{step:-1}])assert.throws(()=>validate_config({...cfg,...patch}));
+    for(const patch of [{gridWidth:0},{gridHeight:1025},{kernelWidth:2.5},{reflectionPower:-1},{reflectionPower:Infinity},{starting_points:[{x:0,y:0,value:NaN}]},{waves_list:[{...cfg.waves_list[0],x:'2'}]},{speed:0},{steps:0},{damping:-1},{step:-1}])assert.throws(()=>validate_config({...cfg,...patch}));
     assert.equal(config({reflectionPower:250000}).reflectionPower,250000); assert.equal(config({waves_list:[]}).waves_list.length,0);
 });
 test('finite guards bound growing custom rules and reflection gain',()=>{
@@ -82,4 +82,46 @@ test('finite guards bound growing custom rules and reflection gain',()=>{
 test('video frame count sets exact duration independently of live speed or phase count',()=>{
     for(const speed of [1,30,120]) {const plan=video_plan(config({speed}),{width:320,height:240,fps:24,frames:72});assert.equal(plan.totalFrames,72);assert.equal(plan.duration,3);}
     for(const patch of [{frames:0},{frames:1.5},{fps:61},{frames:18001},{frames:600,fps:1},{width:321}])assert.throws(()=>video_plan(config(),{width:320,height:240,fps:30,frames:60,...patch}));
+});
+
+
+test('Basic sources match the radial arrangement and single-source center of the parent app',()=>{
+    const cfg=config({numResonators:6,distance:2,amplitude:3,frequency:4,phase_multiplier:-2});
+    const sources=generate_sources(cfg);assert.equal(sources.length,6);
+    for(const source of sources){near(Math.hypot(source.x,source.y),2);assert.equal(source.amplitude,3);assert.equal(source.frequency,4);assert.equal(source.phase_multiplier,-2);assert.equal(source.waveform,'sine');}
+    assert.deepEqual(generate_sources({...cfg,numResonators:1})[0],{x:0,y:0,amplitude:3,frequency:4,phase_multiplier:-2,phase_offset:0,waveform:'sine'});
+    const legacy={...cfg};delete legacy.advanced;delete legacy.sourcesPlaying;delete legacy.source_history;delete legacy.sourceStep;legacy.step=7;
+    const restored=validate_config(legacy);assert.equal(restored.advanced,true);assert.equal(restored.sourcesPlaying,true);assert.equal(restored.sourceStep,7);assert.deepEqual(restored.waves_list,cfg.waves_list);
+});
+
+test('source-only pausing removes force while existing cells continue evolving',()=>{
+    const cfg=config({sourcesPlaying:false,boundary:'None',starting_points:[{x:.2,y:.2,value:2}]}),d=grid_domain(cfg),state=initial_state(cfg,d);
+    const next=step_cpu(state,0,cfg,d);assert.deepEqual(next,step_cpu(state,0,{...cfg,waves_list:[]},d));assert.notDeepEqual(next,state);
+    assert.equal(source_step_at(cfg,20),0);assert.equal(source_playing_at(cfg,20),false);
+});
+
+test('source pause/resume history preserves the source clock and deterministic replay',()=>{
+    const original=config();
+    let history=record_source_toggle(original,4,false);
+    const paused={...original,sourcesPlaying:false,source_history:history};
+    history=record_source_toggle(paused,9,true);
+    const cfg=config({source_history:history});
+    assert.equal(source_step_at(cfg,4),4);assert.equal(source_step_at(cfg,8),4);assert.equal(source_step_at(cfg,12),7);
+    assert.equal(source_playing_at(cfg,3),true);assert.equal(source_playing_at(cfg,4),false);assert.equal(source_playing_at(cfg,8),false);assert.equal(source_playing_at(cfg,9),true);
+    assert.deepEqual(record_source_toggle(paused,4,true),[{step:0,playing:true},{step:4,playing:true}]);
+    const restored=validate_config(JSON.parse(JSON.stringify({...cfg,step:12,sourceStep:7})));assert.deepEqual(restored.source_history,history);assert.equal(restored.sourceStep,7);
+    assert.throws(()=>validate_config({...cfg,source_history:[{step:2,playing:true}]}));
+    assert.throws(()=>validate_config({...cfg,sourceStep:1,step:0}));
+});
+
+test('1024-cell sides are supported and the new default boundary is selectable',()=>{
+    const cfg=config({gridWidth:1024,gridHeight:1024});assert.equal(cfg.gridWidth,1024);assert.equal(cfg.gridHeight,1024);assert.equal(default_config().boundary,'Circle');
+    assert.throws(()=>config({gridWidth:1025}));assert.throws(()=>config({gridHeight:1025}));
+});
+
+test('video starting frames count from Step 0 regardless of the live state',()=>{
+    const cfg={...config(),step:50};const defaults=video_plan(cfg,{width:320,height:240,fps:24,frames:12});assert.equal(defaults.startFrame,1);assert.equal(defaults.startStep,0);
+    const plan=video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:11});assert.equal(plan.startStep,10);assert.equal(plan.totalFrames,12);assert.equal(plan.duration,.5);
+    for(const startFrame of [0,-1,1.5,Infinity,1e9+1])assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame}));
+    assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:1e9}));
 });

@@ -10,10 +10,12 @@ export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal 
 
 export function default_config() {
     return {
-        app: 'Cymatics.art/Particles', version: 1, playing: true,
-        waves_list: [-1, 1].map(side => ({ x: side * 1.5, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' })),
+        app: 'Cymatics.art/Particles', version: 1, playing: true, advanced: false,
+        numResonators: 2, distance: 1.5, amplitude: 1, frequency: 2, phase_multiplier: -1,
+        sourcesPlaying: true, source_history: [], sourceStep: 0,
+        waves_list: [1, -1].map(side => ({ x: side * 1.5, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' })),
         resonatorRotationDegrees: 0, speed: 30, steps: 60, sourceRadius: 1.5,
-        boundary: 'Binary Split', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 0,
+        boundary: 'Circle', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 0,
         reflectionPower: 100, gridWidth: 192, gridHeight: 192,
         defaultValue: 0, starting_points: [],
         cellRule: 'Circular ripples', kernelWidth: 5, kernelHeight: 5,
@@ -44,12 +46,17 @@ export function validate_config(input) {
     if (!input || input.app !== 'Cymatics.art/Particles' || input.version !== 1) throw new Error('Please open a Cymatics.art/Particles configuration. The wave-equation app uses a different simulation.');
     const cfg = default_config();
     for (const key of Object.keys(cfg)) if (Object.hasOwn(input, key)) cfg[key] = input[key];
-    for (const key of ['playing', 'reverseColor', 'invertColor']) if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
+    // Earlier particle configurations only had the individual-source list.
+    if (!Object.hasOwn(input, 'advanced') && Object.hasOwn(input, 'waves_list')) cfg.advanced = true;
+    for (const key of ['playing', 'advanced', 'sourcesPlaying', 'reverseColor', 'invertColor']) if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
     if (!BOUNDARIES.includes(cfg.boundary) || !CELL_RULES.includes(cfg.cellRule)) throw new Error('Unknown boundary or cellular rule.');
     for (const key of ['resonatorRotationDegrees', 'boundaryRotationDegrees', 'rotationDegrees']) finite(cfg[key], key, -36000, 36000);
     finite(cfg.radius, 'Radius', .001, 10000); finite(cfg.sides, 'Sides', 3, 128, true);
     finite(cfg.boundaryWidth, 'Boundary width', .001, 10000); finite(cfg.boundaryHeight, 'Boundary height', .001, 10000);
-    finite(cfg.gridWidth, 'Grid X', 16, 512, true); finite(cfg.gridHeight, 'Grid Y', 16, 512, true);
+    finite(cfg.gridWidth, 'Grid X', 16, 1024, true); finite(cfg.gridHeight, 'Grid Y', 16, 1024, true);
+    finite(cfg.numResonators, 'Number of wave sources', 1, MAX_SOURCES, true);
+    finite(cfg.distance, 'Distance from center', 0, 10000); finite(cfg.amplitude, 'Amplitude', -1000, 1000);
+    finite(cfg.frequency, 'Frequency', 0, 1000); finite(cfg.phase_multiplier, 'Phase multiplier', -1000, 1000);
     finite(cfg.reflectionPower, 'Reflection power', 0, Number.MAX_VALUE);
     finite(cfg.speed, 'Speed', .1, 240); finite(cfg.steps, 'Phase steps', 1, 10000, true); finite(cfg.sourceRadius, 'Source radius', 0, 12);
     finite(cfg.defaultValue, 'Default starting value', -STATE_LIMIT, STATE_LIMIT);
@@ -57,6 +64,14 @@ export function validate_config(input) {
     finite(cfg.coupling, 'Coupling', 0, 2); finite(cfg.damping, 'Damping', 0, 1); finite(cfg.smoothing, 'Smoothing', 0, 100);
     finite(cfg.xCenter, 'Center X'); finite(cfg.yCenter, 'Center Y'); finite(cfg.yHeight, 'View height', .0001, 100000);
     finite(cfg.step, 'Step', 0, 1e9, true);
+    if (!Array.isArray(cfg.source_history) || cfg.source_history.length > 10000) throw new Error('Invalid wave source playback history.');
+    cfg.source_history = cfg.source_history.map((event, i, list) => {
+        if (!event || typeof event.playing !== 'boolean' || (i === 0 && event.step !== 0) || (i > 0 && event.step <= list[i-1].step)) throw new Error('Invalid wave source playback history.');
+        return { step: finite(event.step, 'Source event step', 0, 1e9, true), playing: event.playing };
+    });
+    if (cfg.source_history.length && cfg.source_history.at(-1).playing !== cfg.sourcesPlaying) throw new Error('Source playback history must match its current mode.');
+    if (!Object.hasOwn(input, 'sourceStep')) cfg.sourceStep = source_step_at(cfg, cfg.step);
+    finite(cfg.sourceStep, 'Source step', 0, cfg.step, true);
     for (const key of ['minOverride', 'maxOverride']) if (cfg[key] !== null) finite(cfg[key], key, 0, 1e20);
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     if (typeof cfg.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.backgroundColor)) throw new Error('Background Color must be a six-digit hex color.');
@@ -75,6 +90,40 @@ export function validate_config(input) {
         decode_snapshot(s); cfg.snapshot = { width: s.width, height: s.height, data: s.data };
     }
     return cfg;
+}
+
+// Basic layouts retain the same radial arrangement as the wave-equation app.
+export function generate_sources(cfg) {
+    return Array.from({ length: cfg.numResonators }, (_, i) => ({
+        x: cfg.numResonators === 1 ? 0 : cfg.distance * Math.cos(TAU*i/cfg.numResonators),
+        y: cfg.numResonators === 1 ? 0 : cfg.distance * Math.sin(TAU*i/cfg.numResonators),
+        amplitude: cfg.amplitude, frequency: cfg.frequency, phase_multiplier: cfg.phase_multiplier, phase_offset: 0, waveform: 'sine'
+    }));
+}
+
+export function source_playing_at(cfg, step) {
+    let playing = cfg.sourcesPlaying ?? true;
+    for (const event of cfg.source_history || []) { if (event.step > step) break; playing = event.playing; }
+    return playing;
+}
+
+export function source_step_at(cfg, step) {
+    const history = cfg.source_history || [];
+    if (!history.length) return cfg.sourcesPlaying === false ? 0 : step;
+    let clock = 0, previous = 0, playing = history[0].playing;
+    for (const event of history) {
+        if (event.step > step) break;
+        if (playing) clock += event.step - previous;
+        previous = event.step; playing = event.playing;
+    }
+    return clock + (playing ? step - previous : 0);
+}
+
+export function record_source_toggle(cfg, step, playing) {
+    const history = cfg.source_history.length ? cfg.source_history.filter(event => event.step <= step) : [{ step: 0, playing: cfg.sourcesPlaying }];
+    const event = { step, playing };
+    if (history.at(-1).step === step) history[history.length-1] = event; else history.push(event);
+    return history;
 }
 
 export function preset_kernel(rule, width, height) {
@@ -126,11 +175,13 @@ export function grid_domain(cfg) {
     const cellSize = Math.max(2*extentX/(cfg.gridWidth-12), 2*extentY/(cfg.gridHeight-12));
     const domain = { width: cfg.gridWidth, height: cfg.gridHeight, cellSize, minX: -cfg.gridWidth*cellSize/2, minY: -cfg.gridHeight*cellSize/2, geometry, walls, mask: new Uint8Array(cfg.gridWidth*cfg.gridHeight), info: new Float32Array(cfg.gridWidth*cfg.gridHeight*4), active: 0 };
     for (let y=0; y<domain.height; y++) for (let x=0; x<domain.width; x++) {
-        const p = cell_world(x,y,domain), index = y*domain.width+x;
-        const distance = walls.length ? Math.min(...walls.map(([nx,ny,d]) => (d - nx*p.x - ny*p.y)/cellSize)) : 1e6;
-        const active = distance >= -1e-6;
+        const px = domain.minX+(x+.5)*cellSize, py = domain.minY+(y+.5)*cellSize, index = y*domain.width+x;
+        let distance = 1e6;
+        for (const wall of walls) distance = Math.min(distance, (wall[2]-wall[0]*px-wall[1]*py)/cellSize);
+        const active = distance >= -1e-6, offset = index*4;
         domain.mask[index] = active ? 1 : 0; domain.active += active ? 1 : 0;
-        domain.info.set([active ? 1 : 0, distance, Math.min(x,y,domain.width-1-x,domain.height-1-y), 0], index*4);
+        domain.info[offset] = active ? 1 : 0; domain.info[offset+1] = distance;
+        domain.info[offset+2] = Math.min(x,y,domain.width-1-x,domain.height-1-y);
     }
     return domain;
 }
@@ -169,7 +220,7 @@ export function reflected_sample(state,x,y,self,d,cfg) {
 }
 
 export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
-    const next = new Float32Array(state.length), weights=kernel_weights(cfg), sources=rotated_sources(cfg).map(r => ({ ...r, cell: world_cell(r,d), drive: source_drive(r,step+1,cfg) }));
+    const next = new Float32Array(state.length), weights=kernel_weights(cfg), sources=(source_playing_at(cfg,step) ? rotated_sources(cfg) : []).map(r => ({ ...r, cell: world_cell(r,d), drive: source_drive(r,source_step_at(cfg,step)+1,cfg) }));
     for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
         const i=y*d.width+x, offset=i*4;
         if (!d.mask[i]) continue;

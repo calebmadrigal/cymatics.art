@@ -24,12 +24,28 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         async function snapshot() {
             await page.locator('#showSaveButton').click();await page.locator('#saveType').selectOption('image');const pending=page.waitForEvent('download');await page.locator('#saveJsonButton').click();const download=await pending,file=path.join(output,'state-'+Date.now()+'.json');await download.saveAs(file);await close('saveModal');return JSON.parse(await fs.readFile(file,'utf8'));
         }
-        await load();assert.equal(await page.locator('#modeToggle').count(),0);assert.equal(await page.locator('#phaseHeading').count(),0);assert.equal(await page.locator('#combineOperator').count(),0);assert.equal(await page.locator('#waveform').count(),0);
+        await load();assert.equal(await page.locator('#modeToggle').count(),1);assert.equal(await page.locator('#modeToggle').getAttribute('aria-checked'),'false');assert.equal(await page.locator('#phaseHeading').count(),0);assert.equal(await page.locator('#combineOperator').count(),0);assert.equal(await page.locator('#waveform').count(),0);
         await page.waitForFunction(()=>Number(document.getElementById('renderStatus').textContent.split(': ')[1])>2);
         await page.locator('#playPauseButton').click();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));let paused=await step();await page.waitForTimeout(150);assert.equal(await step(),paused);assert.equal(await page.locator('#playPauseButton').getAttribute('aria-label'),'Play');
         await page.locator('#stepButton').click();await waitStep(paused+1);assert.equal(await step(),paused+1);await page.locator('#restartButton').click();await waitStep(0);assert.equal(await step(),0);
         console.log('PASS default particle playback, pause, single-step, restart and removed controls');
-        const fixture={...default_config(),gridWidth:32,gridHeight:32,playing:false};await load(fixture);
+        assert.equal(await page.locator('#boundary').inputValue(),'Circle');assert.equal(await page.locator('#boundary option').filter({hasText:'Binary Split'}).count(),0);
+        assert.equal(await page.locator('#basicResonators').isVisible(),true);assert.equal(await page.locator('#advancedResonators').isVisible(),false);
+        await field('numResonators',6);await field('distance',2);await field('amplitude',3);await field('frequency',4);await field('phase_multiplier',-2);
+        const basic=await snapshot();assert.equal(basic.waves_list.length,6);for(const source of basic.waves_list){assert.ok(Math.abs(Math.hypot(source.x,source.y)-2)<1e-6);assert.equal(source.amplitude,3);assert.equal(source.frequency,4);assert.equal(source.phase_multiplier,-2);}
+        await page.locator('#modeToggle').click();assert.equal(await page.locator('#resonatorsList option').count(),6);const advanced=await snapshot();assert.deepEqual(advanced.snapshot,basic.snapshot);assert.deepEqual(advanced.waves_list,basic.waves_list);
+        console.log('PASS Basic radial controls and Advanced mode preserve source layouts and cell state');
+        const fixture={...default_config(),gridWidth:32,gridHeight:32,playing:false,advanced:true};await load(fixture);
+        for(let n=1;n<=3;n++){await page.locator('#stepButton').click();await waitStep(n);}
+        const beforeSourcePause=await snapshot();await page.locator('#sourcesPlaying').click();const phaseBefore=await page.locator('#currentPhase').textContent();
+        await page.locator('#playPauseButton').click();await page.waitForFunction(()=>Number(document.getElementById('renderStatus').textContent.split(': ')[1])>=7);await page.locator('#playPauseButton').click();await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const pausedSources=await snapshot();assert.ok(pausedSources.step>3);assert.equal(pausedSources.sourceStep,3);assert.equal(pausedSources.sourcesPlaying,false);assert.equal(await page.locator('#currentPhase').textContent(),phaseBefore);assert.notDeepEqual(pausedSources.snapshot,beforeSourcePause.snapshot);
+        let expectedPaused=decode_snapshot(beforeSourcePause.snapshot);const pausedDomain=grid_domain(pausedSources);for(let n=3;n<pausedSources.step;n++)expectedPaused=step_cpu(expectedPaused,n,pausedSources,pausedDomain);
+        const actualPaused=decode_snapshot(pausedSources.snapshot);assert.ok(expectedPaused.every((v,i)=>Math.abs(v-actualPaused[i])<.002));
+        await page.locator('#sourcesPlaying').click();await page.locator('#stepButton').click();await waitStep(pausedSources.step+1);const resumed=await snapshot();assert.equal(resumed.sourceStep,4);
+        const {snapshot:ignoredSnapshot,...resumedShare}=resumed;await load(resumedShare);await waitStep(resumed.step);const replayPaused=await snapshot();assert.deepEqual(replayPaused.snapshot,resumed.snapshot);assert.equal(replayPaused.sourceStep,resumed.sourceStep);
+        console.log('PASS source-only pause keeps CA moving, freezes phase, resumes correctly and replays through Share');
+        await load(fixture);
         // Compare actual GPU simulation buffers with the independent CPU update.
         const cases=[
             {...fixture,boundary:'None'},
@@ -50,6 +66,10 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             assert.ok(difference<.002,`${cfg.boundary}/${cfg.cellRule}: GPU/CPU mismatch ${difference}`);
         }
         console.log('PASS GPU/CPU parity for radial, diffusion and rectangular Custom kernels across reflecting boundaries');
+        assert.equal(await page.locator('#gridWidth').getAttribute('max'),'1024');assert.equal(await page.locator('#gridHeight').getAttribute('max'),'1024');
+        await load({...fixture,waves_list:[],cellRule:'Cardinal waves',kernelWidth:3,kernelHeight:3,custom_kernel:[0,1,0,1,-4,1,0,1,0],starting_points:[{x:.1,y:.1,value:1}]});
+        await field('gridWidth',1024);await field('gridHeight',1024);await page.locator('#stepButton').click();await waitStep(1);assert.equal(await page.locator('#errorBanner').isVisible(),false);assert.match(await page.locator('#gridHint').textContent(),/1024 × 1024/);
+        console.log('PASS actual 1024×1024 GPU grid allocation, simulation step and rendering');
         await load({...fixture,gridWidth:64,gridHeight:48,boundary:'Rectangle',boundaryWidth:8,boundaryHeight:4});
         await page.locator('#addResonatorButton').click();for(const[key,value]of Object.entries({x:1.2,y:-.8,amplitude:2.2,frequency:1.7,phase_multiplier:0,phase_offset:1.571}))await field('edit_'+key,value);
         assert.equal(await page.locator('#edit_waveform').count(),0);await page.locator('#resonatorForm .primary').click();assert.equal(await page.locator('#resonatorsList option').count(),3);
@@ -83,7 +103,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         await page.locator('#stepButton').click();await page.locator('#showOpenButton').click();await page.locator('#openFileInput').setInputFiles(pngPath);await page.waitForFunction(()=>!document.getElementById('openModal').open);assert.equal(await step(),5);const restored=await snapshot();assert.deepEqual(restored.snapshot,current.snapshot);
         console.log('PASS deterministic Share replay, complete PNG state, transparent crop margin, PNG restore and self-contained offline download');
         // Video advances its private simulation exactly one step per saved frame.
-        await page.locator('#showSaveButton').click();await page.locator('#saveType').selectOption('video');await page.locator('#videoResolution').selectOption('custom');await field('saveWidth',240);await field('videoFps',12);await field('videoFrames',9);
+        await page.locator('#showSaveButton').click();await page.locator('#saveType').selectOption('video');await page.locator('#videoResolution').selectOption('custom');await field('saveWidth',240);await field('videoFps',12);await field('videoFrames',9);assert.equal(await page.locator('#videoStartFrame').inputValue(),'1');
         await page.waitForFunction(()=>!document.getElementById('saveImageButton').disabled);assert.equal(await page.locator('#showSaveButton').count(),1);assert.equal(await page.locator('#videoCycles').count(),0);
         const pendingVideo=page.waitForEvent('download',{timeout:60000});await page.locator('#saveImageButton').click();const video=await pendingVideo,videoPath=path.join(output,video.suggestedFilename());await video.saveAs(videoPath);
         const ffprobe=process.env.FFPROBE_PATH||'/opt/homebrew/bin/ffprobe';

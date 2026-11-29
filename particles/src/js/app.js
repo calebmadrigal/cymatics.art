@@ -2,7 +2,7 @@
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
-import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, default_config, validate_config, validate_source, validate_point, circle_points, preset_kernel, resize_kernel,
+import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, default_config, generate_sources, record_source_toggle, validate_config, validate_source, validate_point, circle_points, preset_kernel, resize_kernel,
     rotated_sources, world_cell, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
 import { create_system } from './cellular_glsl.js';
 import { add_png_config, read_png_config } from './png.js';
@@ -22,15 +22,17 @@ function apply_config(candidate, restore = false) {
     const next=validate_config(candidate);
     if(!Object.hasOwn(matplotlibColorData,next.colorMap)) throw new Error('Unknown color map.');
     const key=JSON.stringify(physicalKeys.map(name=>next[name]));
-    const snapshot=next.snapshot, targetStep=next.step; delete next.snapshot; next.step=0;
+    const snapshot=next.snapshot, targetStep=next.step, targetSourceStep=next.sourceStep; delete next.snapshot; next.step=0; next.sourceStep=0;
     if(renderer && (restore || sceneKey!==key)) {
         restoreEpoch++; restoring=false; sceneKey=key;
-        renderer.reset({ ...next,step:targetStep },restore?snapshot:null); scene={ geometry:renderer.domain.geometry };
+        if(!restore) next.source_history=[];
+        renderer.reset({ ...next,step:targetStep,sourceStep:targetSourceStep },restore?snapshot:null); scene={ geometry:renderer.domain.geometry };
         if(restore && !snapshot && targetStep>0) {
             const epoch=restoreEpoch; restoring=true;
             requestAnimationFrame(()=>restore_to_step(targetStep,epoch));
         }
     }
+    renderer?.configure(next);
     config.set(next);
 }
 async function restore_to_step(target,epoch) {
@@ -42,8 +44,15 @@ async function restore_to_step(target,epoch) {
         if(epoch===restoreEpoch) { restoring=false; toast(`Restored Step ${renderer.step}.`); request_render(); }
     } catch(error) { restoring=false; show_error(error); }
 }
-function update_config(patch) { apply_config({ ...config.get(),...patch,step:0 }); }
-function export_config(includeCells=true) { return { ...config.get(),step:renderer?.step||0,...(includeCells&&renderer?{snapshot:renderer.snapshot()}: {}) }; }
+function update_config(patch) {
+    const cfg=config.get();
+    if(Object.hasOwn(patch,'sourcesPlaying')&&patch.sourcesPlaying!==cfg.sourcesPlaying) {
+        restoreEpoch++; restoring=false;
+        patch={...patch,source_history:record_source_toggle(cfg,renderer?.step||0,patch.sourcesPlaying)};
+    }
+    apply_config({ ...cfg,...patch,step:0,sourceStep:0 });
+}
+function export_config(includeCells=true) { return { ...config.get(),step:renderer?.step||0,sourceStep:renderer?.sourceStep||0,...(includeCells&&renderer?{snapshot:renderer.snapshot()}: {}) }; }
 function set_switch(id,value) { $(id).setAttribute('aria-checked',String(value)); }
 for(const name of Object.keys(matplotlibColorData).sort((a,b)=>a.localeCompare(b))) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('colorMap').append(option); }
 for(const name of CELL_RULES) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('cellRule').append(option); }
@@ -111,6 +120,9 @@ function sync_ui(cfg) {
         const output=$(input.id+'Display'); if(output) output.textContent=cfg[input.dataset.config];
     }
     for(const button of document.querySelectorAll('[data-switch]')) set_switch(button.id,cfg[button.dataset.switch]);
+    set_switch('modeToggle',cfg.advanced); $('modeLabel').textContent=cfg.advanced?'Advanced':'Basic';
+    $('basicResonators').hidden=cfg.advanced; $('advancedResonators').hidden=!cfg.advanced;
+    $('boundary').value=cfg.boundary==='Binary Split'?'':cfg.boundary;
     $('customSides').hidden=cfg.boundary!=='Custom'; $('rectangleDimensions').hidden=cfg.boundary!=='Rectangle'; $('radiusField').hidden=cfg.boundary==='Rectangle';
     $('boundaryRotationDegrees').disabled=cfg.boundary==='None'; $('reflectionPower').disabled=cfg.boundary==='None';
     const playing=cfg.playing;
@@ -149,7 +161,7 @@ function sync_ui(cfg) {
     $('ruleHint').textContent=cfg.cellRule==='Custom'?'Custom convolution; signed weights and an unbalanced center can amplify motion.':cfg.cellRule==='Gaussian diffusion'?'First-order diffusion smooths cell values. Other rules evolve displacement and velocity.':cfg.cellRule==='Mexican hat waves'?'Signed inner and outer rings create growing, textured interactions.':'Normalized neighbor coupling produces waves. A radial kernel reduces visible lattice directions.';
     if(renderer?.domain) {
         const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} square cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
-        $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Finite grid with damped outer edges.':cfg.boundary==='Binary Split'?'Parallel reflecting walls; the open grid ends absorb motion.':'Cells outside the boundary are inactive.';
+        $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Finite grid with damped outer edges.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
         update_position_preview(cfg);
     }
     update_color_preview(cfg); request_render();
@@ -162,7 +174,7 @@ function render() {
     try {
         sampledRange=renderer.draw(config.get()); $('minDisplay').textContent=sampledRange.min.toPrecision(3); $('maxDisplay').textContent=sampledRange.max.toPrecision(3);
         $('renderStatus').textContent=`Step: ${renderer.step}`;
-        $('currentPhase').textContent=`Phase: ${((renderer.step/config.get().steps*TAU)%TAU).toFixed(3)} rad${restoring?' · restoring…':''}`;
+        $('currentPhase').textContent=`Phase: ${((renderer.sourceStep/config.get().steps*TAU)%TAU).toFixed(3)} rad${restoring?' · restoring…':''}`;
         $('errorBanner').hidden=true;
     } catch(error) { show_error(error); }
 }
@@ -173,6 +185,7 @@ for(const input of document.querySelectorAll('[data-config]')) {
         input.setCustomValidity(''); if(input.value===''||!input.checkValidity()) return;
         const key=input.dataset.config, value=(input.tagName==='SELECT'||input.type==='color')?input.value:Number(input.value), cfg=config.get();
         const patch={ [key]:value };
+        if(['numResonators','distance','amplitude','frequency','phase_multiplier'].includes(key)) patch.waves_list=generate_sources({...cfg,...patch});
         if(key==='kernelWidth'||key==='kernelHeight') patch.custom_kernel=resize_kernel(cfg.custom_kernel,cfg.kernelWidth,cfg.kernelHeight,key==='kernelWidth'?value:cfg.kernelWidth,key==='kernelHeight'?value:cfg.kernelHeight);
         if(key==='cellRule'&&value==='Custom'&&cfg.cellRule!=='Custom') patch.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight);
         try { update_config(patch); } catch(error) { input.setCustomValidity(error.message); }
@@ -181,7 +194,8 @@ for(const input of document.querySelectorAll('[data-config]')) {
 }
 for(const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click',()=>update_config({[button.dataset.switch]:!config.get()[button.dataset.switch]}));
 $('playPauseButton').addEventListener('click',()=>update_config({playing:!config.get().playing}));
-function restart() { restoreEpoch++; restoring=false; if(renderer) { renderer.reset(config.get()); scene={geometry:renderer.domain.geometry}; request_render(); } }
+$('modeToggle').addEventListener('click',()=>update_config({advanced:!config.get().advanced}));
+function restart() { restoreEpoch++; restoring=false; if(renderer) { apply_config({...config.get(),step:0,sourceStep:0,source_history:[]},true); request_render(); } }
 $('stepButton').addEventListener('click',()=>{ if(!renderer) return; restoreEpoch++; restoring=false; update_config({playing:false}); renderer.advance(); request_render(); });
 $('restartButton').addEventListener('click',restart); $('resetSimulationButton').addEventListener('click',restart);
 
@@ -472,7 +486,7 @@ function video_supported() {
 }
 
 function selected_video_plan() {
-    const plan = video_plan(config.get(), { width: Number($('saveWidth').value), height: Number($('saveHeight').value), fps: Number($('videoFps').value), frames: Number($('videoFrames').value) });
+    const plan = video_plan({...config.get(),step:renderer?.step||0}, { width: Number($('saveWidth').value), height: Number($('saveHeight').value), fps: Number($('videoFps').value), frames: Number($('videoFrames').value), startFrame: Number($('videoStartFrame').value) });
     if ($('cropBoundary').checked && saveCropBounds) crop_view_config(config.get(), saveCropBounds, plan.width, plan.height, crop_margin());
     return plan;
 }
@@ -496,7 +510,7 @@ async function update_save_summary() {
         const [format] = await video_export_formats(plan);
         if (request !== videoSummaryRequest || $('saveType').value !== 'video') return;
         if (!format) throw new Error('No video encoder supports this resolution. Try a smaller size.');
-        $('videoSummary').textContent = `${format.label} · ${plan.width} × ${plan.height} · ${plan.duration.toFixed(2)} seconds · ${plan.totalFrames} frames${format.live ? ' · live recording' : ''}`;
+        $('videoSummary').textContent = `${format.label} · ${plan.width} × ${plan.height} · ${plan.duration.toFixed(2)} seconds · ${plan.totalFrames} frames · starting frame ${plan.startFrame}${format.live ? ' · live recording' : ''}`;
         $('saveImageButton').disabled = saveBusy;
         $('saveFilename').value = video_filename($('saveFilename').value, format.extension);
     } catch (error) {
@@ -524,10 +538,10 @@ function sync_save_mode(resetDimensions = false) {
     const video = $('saveType').value === 'video', format = supported_video_formats()[0];
     $('videoOptions').hidden = !video;
     sync_crop_margin();
-    $('videoFps').disabled = !video || saveBusy; $('videoFrames').disabled = !video || saveBusy;
+    $('videoFps').disabled = !video || saveBusy; $('videoFrames').disabled = !video || saveBusy; $('videoStartFrame').disabled = !video || saveBusy;
     $('saveJsonButton').hidden = video;
-    $('saveDescription').textContent = video ? 'Save consecutive cellular simulation frames, starting from the current state.' : 'Save a PNG with the complete configuration embedded. Open the image later to restore this pattern.';
-    $('saveViewHint').textContent = video ? 'Each output frame advances one simulation step. The main simulation is preserved.' : 'Exports the current view at the selected size. The current displacement, velocity, and step are included.';
+    $('saveDescription').textContent = video ? 'Save consecutive cellular simulation frames, starting at the selected simulation frame.' : 'Save a PNG with the complete configuration embedded. Open the image later to restore this pattern.';
+    $('saveViewHint').textContent = video ? 'Starting frame 1 is Step 0. Export replays from the starting arrangement without changing the live simulation.' : 'Exports the current view at the selected size. The current displacement, velocity, and step are included.';
     $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : video ? 'Save video' : 'Save image';
     $('saveImageButton').disabled = saveBusy || (video && !video_supported());
     $('saveFilename').value = video_filename($('saveFilename').value, video ? (format?.extension || 'webm') : 'png');
@@ -538,7 +552,7 @@ function sync_save_mode(resetDimensions = false) {
 
 function set_save_busy(busy, video) {
     saveBusy = busy; $('saveForm').setAttribute('aria-busy', String(busy));
-    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoFrames', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton']) $(id).disabled = busy;
+    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoFrames', 'videoStartFrame', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton']) $(id).disabled = busy;
     $('videoProgress').hidden = !busy || !video;
     if (busy && video) { $('videoProgressBar').value = 0; $('videoProgressText').textContent = 'Starting video encoder…'; }
     sync_save_mode(false);
@@ -546,7 +560,7 @@ function set_save_busy(busy, video) {
 
 $('saveType').addEventListener('change', () => { $('saveError').textContent = ''; sync_save_mode(true); });
 $('videoResolution').addEventListener('change', apply_video_resolution);
-for (const id of ['videoFps', 'videoFrames']) $(id).addEventListener('input', update_save_summary);
+for (const id of ['videoFps', 'videoFrames', 'videoStartFrame']) $(id).addEventListener('input', update_save_summary);
 $('cancelVideoButton').addEventListener('click', () => videoController?.abort());
 $('saveModal').addEventListener('close', () => videoController?.abort());
 
@@ -569,14 +583,23 @@ $('saveForm').addEventListener('submit',async event=>{
         const width=Number($('saveWidth').value),height=Number($('saveHeight').value),plan=video?selected_video_plan():null;
         if(![width,height].every(v=>Number.isInteger(v)&&v>=1&&v<=4096)||width*height>12000000) throw new Error('Choose dimensions from 1 to 4096 px, up to 12 megapixels.');
         set_save_busy(true,video);
-        const saved=export_config(), saveCanvas=document.createElement('canvas'); saveCanvas.width=width; saveCanvas.height=height;
+        const saved=export_config(!video), saveCanvas=document.createElement('canvas'); saveCanvas.width=width; saveCanvas.height=height;
         const crop=$('cropBoundary').checked&&saveCropBounds;
-        exportRenderer=create_system(saveCanvas,{transparentOutside:!video&&!!crop}); exportRenderer.reset(saved,saved.snapshot);
+        exportRenderer=create_system(saveCanvas,{transparentOutside:!video&&!!crop}); exportRenderer.reset(saved,video?null:saved.snapshot);
         const view=crop?crop_view_config(saved,saveCropBounds,width,height,crop_margin()):saved;
         if(video) {
             videoController=new AbortController(); $('videoPreview').replaceChildren(saveCanvas);
-            const result=await record_video({canvas:saveCanvas,plan,signal:videoController.signal,
-                drawFrame(frame) { const target=saved.step+frame; if(exportRenderer.step<target) exportRenderer.advance(target-exportRenderer.step); exportRenderer.draw(view); exportRenderer.gl.flush(); },
+            const signal=videoController.signal;
+            while(exportRenderer.step<plan.startStep) {
+                signal.throwIfAborted();
+                if(document.hidden) throw new Error('Keep this tab visible while preparing video.');
+                exportRenderer.advance(Math.min(16,plan.startStep-exportRenderer.step));
+                $('videoProgressText').textContent=`Preparing starting frame ${plan.startFrame} · Step ${exportRenderer.step} / ${plan.startStep}`;
+                await new Promise(resolve=>setTimeout(resolve,0));
+            }
+            signal.throwIfAborted();
+            const result=await record_video({canvas:saveCanvas,plan,signal,
+                drawFrame(frame) { const target=plan.startStep+frame; if(exportRenderer.step<target) exportRenderer.advance(target-exportRenderer.step); exportRenderer.draw(view); exportRenderer.gl.flush(); },
                 onFormat(format) { $('saveFilename').value=video_filename($('saveFilename').value,format.extension); },
                 onProgress({frame,total}) { $('videoProgressBar').value=frame/total; $('videoProgressText').textContent=`Exporting · ${Math.round(frame/total*100)}% · frame ${frame} / ${total}`; }
             });

@@ -76,5 +76,5 @@ Make the following changes to the cymatics.art/particle app:
 TODO:
 * Pentagram and Six-pointed-star as boundary shapes.
 * Add the ability to draw additional boundaries.
-
+* Ability to draw by hand?
 
