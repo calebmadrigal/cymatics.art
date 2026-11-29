@@ -53,6 +53,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             {...fixture,boundary:'Triangle',boundaryRotationDegrees:23},
             {...fixture,boundary:'Binary Split',boundaryRotationDegrees:31,reflectionPower:200},
             {...fixture,boundary:'Circle',cellRule:'Gaussian diffusion'},
+            {...fixture,boundary:'Pentagram',boundaryRotationDegrees:17},
+            {...fixture,boundary:'Hexagram',boundaryRotationDegrees:23,reflectionPower:50},
             {...fixture,boundary:'Square',cellRule:'Custom',kernelWidth:9,kernelHeight:3,custom_kernel:[0,0,0,0,0,0,0,0,0,0,0,0,1,-2,1,0,0,0,0,0,0,0,0,0,0,0,0]}
         ];
         for(const cfg of cases) {
@@ -66,10 +68,11 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             assert.ok(difference<.002,`${cfg.boundary}/${cfg.cellRule}: GPU/CPU mismatch ${difference}`);
         }
         console.log('PASS GPU/CPU parity for radial, diffusion and rectangular Custom kernels across reflecting boundaries');
-        assert.equal(await page.locator('#gridWidth').getAttribute('max'),'1024');assert.equal(await page.locator('#gridHeight').getAttribute('max'),'1024');
+        assert.equal(await page.locator('#gridWidth').getAttribute('max'),null);assert.equal(await page.locator('#gridHeight').getAttribute('max'),null);
         await load({...fixture,waves_list:[],cellRule:'Cardinal waves',kernelWidth:3,kernelHeight:3,custom_kernel:[0,1,0,1,-4,1,0,1,0],starting_points:[{x:.1,y:.1,value:1}]});
         await field('gridWidth',1024);await field('gridHeight',1024);await page.locator('#stepButton').click();await waitStep(1);assert.equal(await page.locator('#errorBanner').isVisible(),false);assert.match(await page.locator('#gridHint').textContent(),/1024 × 1024/);
         console.log('PASS actual 1024×1024 GPU grid allocation, simulation step and rendering');
+        await load({...fixture,gridWidth:2048,gridHeight:32,waves_list:[]});await page.locator('#stepButton').click();await waitStep(1);assert.equal(await page.locator('#errorBanner').isVisible(),false);console.log('PASS a 2048-cell grid side beyond the former application cap');
         await load({...fixture,gridWidth:64,gridHeight:48,boundary:'Rectangle',boundaryWidth:8,boundaryHeight:4});
         await page.locator('#addResonatorButton').click();for(const[key,value]of Object.entries({x:1.2,y:-.8,amplitude:2.2,frequency:1.7,phase_multiplier:0,phase_offset:1.571}))await field('edit_'+key,value);
         assert.equal(await page.locator('#edit_waveform').count(),0);await page.locator('#resonatorForm .primary').click();assert.equal(await page.locator('#resonatorsList option').count(),3);

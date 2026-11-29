@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { default_config, validate_config, validate_source, preset_kernel, resize_kernel, kernel_weights, grid_domain, initial_state, step_cpu, reflected_sample, source_drive, circle_points, encode_snapshot, decode_snapshot, generate_sources, record_source_toggle, source_playing_at, source_step_at, world_cell, cell_index, TAU } from '../src/js/cellular.js';
 import { add_png_config, read_png_config } from '../src/js/png.js';
 import { video_plan } from '../src/js/video.js';
+import { boundary_geometry, inside_boundary, reflect_boundary_path, boundary_view_bounds, rotate_point } from '../src/js/geometry.js';
 const near=(a,b,t=1e-5)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
 const config=(patch={})=>validate_config({...default_config(),gridWidth:32,gridHeight:32,...patch});
 test('defaults preserve separate app identity, sine source schema and zero starting state',()=>{
@@ -44,7 +45,7 @@ test('Custom center weights participate in the update',()=>{
     const next=step_cpu(initial_state(cfg,d),0,cfg,d); near(next[(16*32+16)*4],.36);
 });
 test('all boundaries mask the grid, keeping physical cell scales equal for rectangular domains',()=>{
-    for(const boundary of ['None','Circle','Binary Split','Triangle','Square','Rectangle','Pentagon','Hexagon','Septagon','Octagon','9-sides','10-sides','11-sides','12-sides','Custom']) {
+    for(const boundary of ['None','Circle','Binary Split','Triangle','Square','Rectangle','Pentagon','Pentagram','Hexagon','Hexagram','Septagon','Octagon','9-sides','10-sides','11-sides','12-sides','Custom']) {
         const cfg=config({boundary,gridWidth:48,gridHeight:32,boundaryWidth:8,boundaryHeight:3,boundaryRotationDegrees:23}),d=grid_domain(cfg);
         assert.ok(d.active>0); if(boundary!=='None')assert.ok(d.active<48*32);
         near(d.info.length,48*32*4); assert.ok(Number.isFinite(d.cellSize));
@@ -72,7 +73,7 @@ test('snapshot and PNG round trips retain displacement, velocity and step exactl
 });
 test('invalid geometry, rules, source values, state and grid dimensions cannot reach the GPU',()=>{
     const cfg=config();
-    for(const patch of [{gridWidth:0},{gridHeight:1025},{kernelWidth:2.5},{reflectionPower:-1},{reflectionPower:Infinity},{starting_points:[{x:0,y:0,value:NaN}]},{waves_list:[{...cfg.waves_list[0],x:'2'}]},{speed:0},{steps:0},{damping:-1},{step:-1}])assert.throws(()=>validate_config({...cfg,...patch}));
+    for(const patch of [{gridWidth:0},{gridHeight:Infinity},{gridHeight:16.5},{kernelWidth:2.5},{reflectionPower:-1},{reflectionPower:Infinity},{starting_points:[{x:0,y:0,value:NaN}]},{waves_list:[{...cfg.waves_list[0],x:'2'}]},{speed:0},{steps:0},{damping:-1},{step:-1}])assert.throws(()=>validate_config({...cfg,...patch}));
     assert.equal(config({reflectionPower:250000}).reflectionPower,250000); assert.equal(config({waves_list:[]}).waves_list.length,0);
 });
 test('finite guards bound growing custom rules and reflection gain',()=>{
@@ -114,9 +115,11 @@ test('source pause/resume history preserves the source clock and deterministic r
     assert.throws(()=>validate_config({...cfg,sourceStep:1,step:0}));
 });
 
-test('1024-cell sides are supported and the new default boundary is selectable',()=>{
-    const cfg=config({gridWidth:1024,gridHeight:1024});assert.equal(cfg.gridWidth,1024);assert.equal(cfg.gridHeight,1024);assert.equal(default_config().boundary,'Circle');
-    assert.throws(()=>config({gridWidth:1025}));assert.throws(()=>config({gridHeight:1025}));
+test('grid dimensions have no application cap and still require usable integer dimensions',()=>{
+    for(const size of [1025,2048,4096,32768]){const cfg=config({gridWidth:size,gridHeight:size});assert.equal(cfg.gridWidth,size);assert.equal(cfg.gridHeight,size);}
+    assert.equal(default_config().boundary,'Circle');
+    for(const gridWidth of [15,16.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>config({gridWidth}));
+    assert.throws(()=>config({gridWidth:Number.MAX_SAFE_INTEGER}));
 });
 
 test('video starting frames count from Step 0 regardless of the live state',()=>{
@@ -124,4 +127,47 @@ test('video starting frames count from Step 0 regardless of the live state',()=>
     const plan=video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:11});assert.equal(plan.startStep,10);assert.equal(plan.totalFrames,12);assert.equal(plan.duration,.5);
     for(const startFrame of [0,-1,1.5,Infinity,1e9+1])assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame}));
     assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:1e9}));
+});
+
+
+test('star outlines include their center and tips but exclude the spaces between arms',()=>{
+    for(const [boundary,points] of [['Pentagram',5],['Hexagram',6]]){
+        const cfg=config({boundary,radius:2}),geometry=boundary_geometry(cfg);
+        assert.equal(geometry.concave,true);assert.equal(geometry.vertices.length,points*2);assert.equal(geometry.edges.length,points*2);
+        assert.equal(inside_boundary({x:0,y:0},geometry,2),true);
+        for(let i=0;i<points;i++){
+            const tip=geometry.vertices[i*2],angle=Math.PI/2+Math.PI*(i*2+1)/points;
+            assert.equal(inside_boundary({x:tip.x*.9,y:tip.y*.9},geometry,2),true);
+            assert.equal(inside_boundary({x:1.6*Math.cos(angle),y:1.6*Math.sin(angle)},geometry,2),false);
+        }
+        const rotated=boundary_geometry({...cfg,boundaryRotationDegrees:37});
+        for(const point of [{x:0,y:0},{x:0,y:1.8},{x:1.5,y:1.5}])assert.equal(inside_boundary(point,geometry,2),inside_boundary(rotate_point(point,37),rotated,2));
+        const bounds=boundary_view_bounds(cfg,geometry);assert.ok(bounds.width>0&&bounds.height>0);
+        for(const v of geometry.vertices)assert.ok(v.x>=bounds.minX&&v.x<=bounds.maxX&&v.y>=bounds.minY&&v.y<=bounds.maxY);
+    }
+});
+
+test('star reflections follow the first finite wall and block shortcuts across notches',()=>{
+    for(const boundary of ['Pentagram','Hexagram']){
+        const geometry=boundary_geometry(config({boundary,radius:2})),[a,b]=geometry.edges[0],dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy),nx=dy/length,ny=-dx/length;
+        const middle={x:(a.x+b.x)/2,y:(a.y+b.y)/2},start={x:middle.x-.04*nx,y:middle.y-.04*ny},end={x:middle.x+.04*nx,y:middle.y+.04*ny};
+        assert.equal(inside_boundary(start,geometry,2),true);assert.equal(inside_boundary(end,geometry,2),false);
+        const single=reflect_boundary_path(start,end,geometry);assert.equal(single.reflections,1);near(single.point.x,start.x);near(single.point.y,start.y);
+        const tipA=geometry.vertices[0],tipB=geometry.vertices[2],from={x:tipA.x*.8,y:tipA.y*.8},to={x:tipB.x*.8,y:tipB.y*.8};
+        assert.equal(inside_boundary(from,geometry,2),true);assert.equal(inside_boundary(to,geometry,2),true);
+        const path=reflect_boundary_path(from,to,geometry);assert.ok(path.reflections>0);assert.ok(Math.hypot(path.point.x-to.x,path.point.y-to.y)>.01);assert.equal(inside_boundary(path.point,geometry,2),true);
+    }
+});
+
+test('star cell masks and reflected samples preserve full, attenuated and amplified waves',()=>{
+    for(const boundary of ['Pentagram','Hexagram']){
+        const cfg=config({boundary,gridWidth:96,gridHeight:96,defaultValue:1,waves_list:[]}),d=grid_domain(cfg),state=initial_state(cfg,d);
+        const [a,b]=d.geometry.edges[0],dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy),nx=dy/length,ny=-dx/length;
+        const origin={x:(a.x+b.x)/2-3*d.cellSize*nx,y:(a.y+b.y)/2-3*d.cellSize*ny};
+        const q=world_cell({x:(a.x+b.x)/2+3*d.cellSize*nx,y:(a.y+b.y)/2+3*d.cellSize*ny},d);
+        assert.equal(d.mask[cell_index(q.x,q.y,d)],0);
+        for(const power of [0,50,100,200])near(reflected_sample(state,q.x,q.y,1,d,{...cfg,reflectionPower:power},origin),power/100);
+        const center=world_cell({x:0,y:0},d);assert.equal(d.mask[cell_index(center.x,center.y,d)],1);
+        const next=step_cpu(state,0,cfg,d);for(let i=0;i<d.mask.length;i++)if(d.mask[i])near(next[i*4],1,1e-4);
+    }
 });

@@ -13,10 +13,25 @@ uniform vec2 uOrigin;
 uniform float uCell;
 uniform int uWallCount;
 uniform vec3 uWalls[128];
+uniform bool uConcave;
+uniform vec4 uStarEdges[12];
 vec2 world(ivec2 p) { return uOrigin+(vec2(p)+.5)*uCell; }
 bool in_grid(ivec2 p) { return all(greaterThanEqual(p,ivec2(0)))&&all(lessThan(p,uSize)); }
 float active_cell(ivec2 p) { return in_grid(p)?texelFetch(uDomain,p,0).r:0.; }
+float cross2(vec2 a,vec2 b) { return a.x*b.y-a.y*b.x; }
+bool inside_star(vec2 p) {
+    bool inside=false;
+    for(int i=0;i<12;i++) {
+        if(i>=uWallCount) break;
+        vec2 a=uStarEdges[i].xy,b=uStarEdges[i].zw,edge=b-a,delta=p-a;
+        float t=dot(delta,edge)/dot(edge,edge);
+        if(t>=0.&&t<=1.&&abs(cross2(edge,delta))<=1.e-7*length(edge)) return true;
+        if((a.y>p.y)!=(b.y>p.y) && p.x<a.x+(p.y-a.y)*edge.x/edge.y) inside=!inside;
+    }
+    return inside;
+}
 float outside_distance(vec2 p) {
+    if(uConcave) return inside_star(p)?-1.:1.;
     float distance=-1.e20;
     for(int i=0;i<128;i++) { if(i>=uWallCount) break; distance=max(distance,dot(uWalls[i].xy,p)-uWalls[i].z); }
     return distance;
@@ -33,7 +48,30 @@ uniform float uCoupling;
 uniform float uDamping;
 uniform bool uDiffusion;
 out vec4 result;
+float sample_star(ivec2 p,float self) {
+    vec2 from=world(ivec2(gl_FragCoord.xy)),point=world(p); float gain=1.;
+    for(int bounce=0;bounce<8;bounce++) {
+        vec2 delta=point-from; float first=1.e20; int hit=-1;
+        for(int i=0;i<12;i++) {
+            if(i>=uWallCount) break;
+            vec2 a=uStarEdges[i].xy,edge=uStarEdges[i].zw-a;
+            float denom=cross2(delta,edge);
+            if(abs(denom)<1.e-12 || dot(delta,uWalls[i].xy)<=1.e-12) continue;
+            vec2 offset=a-from;
+            float t=cross2(offset,edge)/denom,u=cross2(offset,delta)/denom;
+            if(t>1.e-6&&t<=1.+1.e-6&&u>=-1.e-6&&u<=1.+1.e-6&&t<first) {first=t;hit=i;}
+        }
+        if(hit<0) break;
+        vec2 normal=uWalls[hit].xy,intersection=from+first*delta;
+        point-=2.*dot(point-uStarEdges[hit].xy,normal)*normal;
+        from=intersection-uCell*1.e-4*normal; gain*=uGain;
+    }
+    ivec2 mapped=ivec2(floor((point-uOrigin)/uCell));
+    if(!in_grid(mapped)) return 0.;
+    return (active_cell(mapped)>.5?texelFetch(uState,mapped,0).r:self)*gain;
+}
 float sample_cell(ivec2 p,float self) {
+    if(uConcave) return sample_star(p,self);
     if(active_cell(p)>.5) return texelFetch(uState,p,0).r;
     if(uWallCount==0) return 0.;
     vec2 q=world(p); float gain=1.;
@@ -112,8 +150,8 @@ function program(gl,fragment) {
     });
     const p=gl.createProgram(); shaders.forEach(s=>gl.attachShader(p,s)); gl.linkProgram(p); shaders.forEach(s=>gl.deleteShader(s));
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const names=['State','Domain','Size','Origin','Cell','WallCount','Walls','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Transparent'];
-    const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Walls','Sources'].includes(name)?'[0]':''));
+    const names=['State','Domain','Size','Origin','Cell','WallCount','Walls','Concave','StarEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Transparent'];
+    const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Walls','Sources','StarEdges'].includes(name)?'[0]':''));
     return { id:p,uniforms };
 }
 
@@ -134,6 +172,10 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         gl.uniform1i(u.State,0); gl.uniform1i(u.Domain,1); gl.uniform2i(u.Size,domain.width,domain.height);
         gl.uniform2f(u.Origin,domain.minX,domain.minY); gl.uniform1f(u.Cell,domain.cellSize);
         gl.uniform1i(u.WallCount,domain.walls.length);
+        gl.uniform1i(u.Concave,!!domain.geometry.concave);
+        const edges=new Float32Array(12*4);
+        if(domain.geometry.concave) domain.geometry.edges.forEach(([a,b],i)=>edges.set([a.x,a.y,b.x,b.y],i*4));
+        gl.uniform4fv(u.StarEdges,edges);
         const walls=new Float32Array(128*3); domain.walls.forEach((wall,i)=>walls.set(wall,i*3)); gl.uniform3fv(u.Walls,walls);
         return u;
     }
@@ -154,16 +196,35 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         get sourceStep() { return sourceStep; },
         configure(next) { cfg=next; },
         reset(next,snapshot=null) {
-            cfg=next; clear_state(); domain=grid_domain(cfg); current=0; step=snapshot?cfg.step:0; sourceStep=snapshot?(cfg.sourceStep??source_step_at(cfg,step)):0; cachedRange=null;
-            const state=snapshot?decode_snapshot(snapshot):initial_state(cfg,domain);
-            for(let i=0;i<2;i++) {
-                const texture=gl.createTexture(); bind(0,texture); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,domain.width,domain.height,0,gl.RGBA,gl.FLOAT,state);
-                const fbo=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
-                if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) throw new Error('The simulation grid is too large for this graphics device.');
-                textures.push(texture); buffers.push(fbo);
+            const maximum=gl.getParameter(gl.MAX_TEXTURE_SIZE),viewport=gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+            if(next.gridWidth>Math.min(maximum,viewport[0])||next.gridHeight>Math.min(maximum,viewport[1])) throw new Error(`Grid ${next.gridWidth} × ${next.gridHeight} exceeds this graphics device's maximum of ${Math.min(maximum,viewport[0])} × ${Math.min(maximum,viewport[1])} cells.`);
+            const nextTextures=[],nextBuffers=[];let nextDomainTexture,nextKernelTexture,nextDomain;
+            try {
+                for(let i=0;i<2;i++) {
+                    const texture=gl.createTexture();nextTextures.push(texture);bind(0,texture);
+                    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,next.gridWidth,next.gridHeight,0,gl.RGBA,gl.FLOAT,null);
+                    const fbo=gl.createFramebuffer();nextBuffers.push(fbo);gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+                    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,texture,0);
+                    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE||gl.getError()!==gl.NO_ERROR) throw new Error('Not enough graphics memory for this grid. Try a smaller size.');
+                }
+                nextDomainTexture=gl.createTexture();bind(1,nextDomainTexture);
+                gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,next.gridWidth,next.gridHeight,0,gl.RGBA,gl.FLOAT,null);
+                if(gl.getError()!==gl.NO_ERROR) throw new Error('Not enough graphics memory for this grid. Try a smaller size.');
+                nextDomain=grid_domain(next);
+                const state=snapshot?decode_snapshot(snapshot):initial_state(next,nextDomain);
+                for(const texture of nextTextures) {bind(0,texture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nextDomain.width,nextDomain.height,gl.RGBA,gl.FLOAT,state);}
+                bind(1,nextDomainTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nextDomain.width,nextDomain.height,gl.RGBA,gl.FLOAT,nextDomain.info);
+                nextKernelTexture=gl.createTexture();bind(2,nextKernelTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,next.kernelWidth,next.kernelHeight,0,gl.RED,gl.FLOAT,kernel_weights(next));
+                if(gl.getError()!==gl.NO_ERROR) throw new Error('The graphics device could not allocate this simulation. Try a smaller grid.');
+            } catch(error) {
+                nextTextures.forEach(t=>gl.deleteTexture(t));nextBuffers.forEach(b=>gl.deleteFramebuffer(b));
+                if(nextDomainTexture)gl.deleteTexture(nextDomainTexture);if(nextKernelTexture)gl.deleteTexture(nextKernelTexture);
+                gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+                if(error instanceof RangeError) throw new Error('Not enough browser memory for this grid. Try a smaller size.');
+                throw error;
             }
-            domainTexture=gl.createTexture(); bind(1,domainTexture); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,domain.width,domain.height,0,gl.RGBA,gl.FLOAT,domain.info);
-            kernelTexture=gl.createTexture(); bind(2,kernelTexture); gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,cfg.kernelWidth,cfg.kernelHeight,0,gl.RED,gl.FLOAT,kernel_weights(cfg));
+            clear_state();textures=nextTextures;buffers=nextBuffers;domainTexture=nextDomainTexture;kernelTexture=nextKernelTexture;
+            cfg=next;domain=nextDomain;current=0;step=snapshot?cfg.step:0;sourceStep=snapshot?(cfg.sourceStep??source_step_at(cfg,step)):0;cachedRange=null;
             gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         },
         advance(count=1) {

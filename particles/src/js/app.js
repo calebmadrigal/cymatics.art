@@ -24,9 +24,9 @@ function apply_config(candidate, restore = false) {
     const key=JSON.stringify(physicalKeys.map(name=>next[name]));
     const snapshot=next.snapshot, targetStep=next.step, targetSourceStep=next.sourceStep; delete next.snapshot; next.step=0; next.sourceStep=0;
     if(renderer && (restore || sceneKey!==key)) {
-        restoreEpoch++; restoring=false; sceneKey=key;
+        restoreEpoch++; restoring=false;
         if(!restore) next.source_history=[];
-        renderer.reset({ ...next,step:targetStep,sourceStep:targetSourceStep },restore?snapshot:null); scene={ geometry:renderer.domain.geometry };
+        renderer.reset({ ...next,step:targetStep,sourceStep:targetSourceStep },restore?snapshot:null); sceneKey=key; scene={ geometry:renderer.domain.geometry };
         if(restore && !snapshot && targetStep>0) {
             const epoch=restoreEpoch; restoring=true;
             requestAnimationFrame(()=>restore_to_step(targetStep,epoch));

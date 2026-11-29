@@ -1,11 +1,11 @@
 // Continuous-valued cellular waves on a square lattice. The browser runs the
 // same update on the GPU; this reference is also used for numerical checks.
-import { TAU, rotate_point, boundary_geometry } from './geometry.js';
+import { TAU, rotate_point, boundary_geometry, inside_boundary, reflect_boundary_path } from './geometry.js';
 export { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './geometry.js';
 export const MAX_SOURCES = 32;
 export const MAX_POINTS = 4096;
 export const STATE_LIMIT = 10000;
-export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
+export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Pentagram', 'Hexagon', 'Hexagram', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
 export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal waves', 'Diagonal waves', 'Horizontal waves', 'Vertical waves', 'Gaussian diffusion', 'Mexican hat waves', 'Custom'];
 
 export function default_config() {
@@ -32,6 +32,11 @@ export function finite(value, name, min = -1e6, max = 1e6, integer = false) {
     return value;
 }
 
+export function validate_grid_size(value, name) {
+    if(!Number.isSafeInteger(value) || value<16) throw new Error(`${name} must be a whole number of at least 16 cells.`);
+    return value;
+}
+
 export function validate_source(r) {
     if (!r || typeof r !== 'object') throw new Error('Invalid wave source.');
     return { x: finite(r.x, 'X'), y: finite(r.y, 'Y'), amplitude: finite(r.amplitude, 'Amplitude', -1000, 1000), frequency: finite(r.frequency, 'Frequency', 0, 1000), phase_multiplier: finite(r.phase_multiplier, 'Phase multiplier', -1000, 1000), phase_offset: finite(r.phase_offset, 'Phase offset', 0, TAU), waveform: 'sine' };
@@ -53,7 +58,8 @@ export function validate_config(input) {
     for (const key of ['resonatorRotationDegrees', 'boundaryRotationDegrees', 'rotationDegrees']) finite(cfg[key], key, -36000, 36000);
     finite(cfg.radius, 'Radius', .001, 10000); finite(cfg.sides, 'Sides', 3, 128, true);
     finite(cfg.boundaryWidth, 'Boundary width', .001, 10000); finite(cfg.boundaryHeight, 'Boundary height', .001, 10000);
-    finite(cfg.gridWidth, 'Grid X', 16, 1024, true); finite(cfg.gridHeight, 'Grid Y', 16, 1024, true);
+    validate_grid_size(cfg.gridWidth, 'Grid X'); validate_grid_size(cfg.gridHeight, 'Grid Y');
+    if(!Number.isSafeInteger(cfg.gridWidth*cfg.gridHeight*4)) throw new Error('Grid dimensions exceed the numeric array capacity.');
     finite(cfg.numResonators, 'Number of wave sources', 1, MAX_SOURCES, true);
     finite(cfg.distance, 'Distance from center', 0, 10000); finite(cfg.amplitude, 'Amplitude', -1000, 1000);
     finite(cfg.frequency, 'Frequency', 0, 1000); finite(cfg.phase_multiplier, 'Phase multiplier', -1000, 1000);
@@ -177,7 +183,13 @@ export function grid_domain(cfg) {
     for (let y=0; y<domain.height; y++) for (let x=0; x<domain.width; x++) {
         const px = domain.minX+(x+.5)*cellSize, py = domain.minY+(y+.5)*cellSize, index = y*domain.width+x;
         let distance = 1e6;
-        for (const wall of walls) distance = Math.min(distance, (wall[2]-wall[0]*px-wall[1]*py)/cellSize);
+        if(geometry.concave) {
+            for(const [a,b] of geometry.edges) {
+                const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((px-a.x)*dx+(py-a.y)*dy)/(dx*dx+dy*dy)));
+                distance=Math.min(distance,Math.hypot(px-a.x-t*dx,py-a.y-t*dy)/cellSize);
+            }
+            if(!inside_boundary({x:px,y:py},geometry,cfg.radius)) distance=-Math.max(distance,1e-5);
+        } else for (const wall of walls) distance = Math.min(distance, (wall[2]-wall[0]*px-wall[1]*py)/cellSize);
         const active = distance >= -1e-6, offset = index*4;
         domain.mask[index] = active ? 1 : 0; domain.active += active ? 1 : 0;
         domain.info[offset] = active ? 1 : 0; domain.info[offset+1] = distance;
@@ -202,7 +214,13 @@ export function initial_state(cfg,d=grid_domain(cfg)) {
     return state;
 }
 
-export function reflected_sample(state,x,y,self,d,cfg) {
+export function reflected_sample(state,x,y,self,d,cfg,origin=null) {
+    if(d.geometry.concave) {
+        const path=reflect_boundary_path(origin||{x:0,y:0},cell_world(x,y,d),d.geometry,d.cellSize*1e-4);
+        const cell=world_cell(path.point,d),index=cell_index(cell.x,cell.y,d);
+        if(index<0) return 0;
+        return (d.mask[index]?state[index*4]:self)*Math.min(cfg.reflectionPower/100,10000)**path.reflections;
+    }
     let index = cell_index(x,y,d);
     if (index >= 0 && d.mask[index]) return state[index*4];
     if (!d.walls.length) return 0;
@@ -224,10 +242,10 @@ export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
     for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
         const i=y*d.width+x, offset=i*4;
         if (!d.mask[i]) continue;
-        const self=state[offset]; let lap=0, force=0;
+        const self=state[offset], origin=d.geometry.concave?cell_world(x,y,d):null; let lap=0, force=0;
         for(let ky=0;ky<cfg.kernelHeight;ky++) for(let kx=0;kx<cfg.kernelWidth;kx++) {
             const weight=weights[ky*cfg.kernelWidth+kx]; if (!weight) continue;
-            lap += weight*reflected_sample(state,x+kx-Math.floor(cfg.kernelWidth/2),y+ky-Math.floor(cfg.kernelHeight/2),self,d,cfg);
+            lap += weight*reflected_sample(state,x+kx-Math.floor(cfg.kernelWidth/2),y+ky-Math.floor(cfg.kernelHeight/2),self,d,cfg,origin);
         }
         for(const r of sources) {
             const center=world_cell(r,d), sourceIndex=cell_index(center.x,center.y,d);

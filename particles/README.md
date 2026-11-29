@@ -30,7 +30,9 @@ Presets: Circular ripples (default), Soft Gaussian waves, Cardinal waves, Diagon
 
 Kernel width and height range independently from 1 to 15; 3x3, 5x5, 4x4 and 9x3 are supported. Custom displays a scrollable coefficient matrix. The outlined origin is at `floor(width/2), floor(height/2)`. Top rows correspond to positive Y. Even shapes have an asymmetric footprint. The core grid is square; hexagonal lattices are not part of this implementation.
 
-The shape menu offers None, Circle (the default), Triangle, Square, Rectangle, named polygons through 12 sides, and Custom through 128 sides. The grid has independent 16–1024 cell counts in X/Y. Cells have equal physical sizes on both axes, and a shape mask disables cells outside the boundary. Rotated shapes fit inside the lattice with padding. Circle uses the parent's 64-sided approximation. None has finite, absorbing outer grid edges. Legacy Binary Split configurations still open with their original parallel walls and a prompt to choose a replacement; that shape is no longer offered in the menu.
+The shape menu offers None, Circle (the default), Triangle, Square, Rectangle, Pentagram and Hexagram star outlines, named polygons through 12 sides, and Custom through 128 sides. The grid has independent whole-number cell counts of at least 16 in X/Y, with no fixed application upper bound. The renderer checks actual texture/viewport limits before allocation and reports GPU/browser allocation failures; hardware and available memory determine usable sizes. A failed grid resize keeps the previous simulation when the graphics context remains available. Cells have equal physical sizes on both axes, and a shape mask disables cells outside the boundary. Rotated shapes fit inside the lattice with padding. Circle uses the parent's 64-sided approximation. None has finite, absorbing outer grid edges. Legacy Binary Split configurations still open with their original parallel walls and a prompt to choose a replacement; that shape is no longer offered in the menu.
+
+The star boundaries are concave, filled outlines (five and six outer points, with the center included). Ray crossings determine their interior, and the first finite wall crossed by each stencil segment reflects its remaining path. This prevents coupling directly across a notch even when both sample endpoints lie in separate arms. Preview, rendering, crop bounds and simulation masks use the same outline.
 
 A stencil sample that crosses a wall is reflected through the wall and multiplied by Reflection power / 100. Corner samples can cross several walls. At 100% samples are reflected; lower values also add a sponge layer, and 0% suppresses reflected samples. This is a discrete absorbing approximation, not a perfectly matched layer. Values above 100% amplify reflected motion. Custom signed kernels can grow, too. Displacement and velocity are bounded to +/-10,000; per-crossing reflection gain is capped at 10,000 to prevent numerical overflow. Boundary cells and very short wavelengths retain some lattice anisotropy.
 
@@ -57,7 +59,7 @@ npm test
 npm run build
 ```
 
-The core tests cover Basic layouts, independent source pausing/history, 1024-cell limits, starting-frame offsets, source forcing, phase, preset balance, radial symmetry, rectangular/even kernels, center coefficients, all shape masks, reflection gain, signed starting arrangements, snapshot/PNG round trips, validation and video frame plans.
+The core tests cover Basic layouts, independent source pausing/history, uncapped grid validation and concave star geometry, starting-frame offsets, source forcing, phase, preset balance, radial symmetry, rectangular/even kernels, center coefficients, all shape masks, reflection gain, signed starting arrangements, snapshot/PNG round trips, validation and video frame plans.
 
 For browser checks, serve the project root (including source modules) and provide an installed Playwright/Chromium and optional ffprobe path:
 
@@ -69,3 +71,5 @@ PLAYWRIGHT_MODULE=/path/to/playwright CHROMIUM_PATH=/path/to/chromium APP_URL=ht
 Browser checks compare actual GPU states against the CPU reference, exercise source/starting-point editing, kernel resizing, state-preserving view controls, deterministic shared links, PNG/offline round trips, exact video frames and metadata, cancellation, mobile layout and fullscreen. `FFPROBE_PATH` defaults to `/opt/homebrew/bin/ffprobe`.
 
 `tests/video-start.cjs` additionally decodes saved video pixels to verify that Starting frame 1 is Step 0 even when the live canvas is at a later step. It checks exact frame counts/duration, skipped-frame preparation and cancellation. Run it with the same Playwright/Chromium environment variables as the browser checks; `FORCE_WEBM=1` verifies the WebM fallback. `FFMPEG_PATH` defaults to `/opt/homebrew/bin/ffmpeg`.
+
+`tests/stars.cjs` checks filled star arms and excluded notches in rendered pixels and transparent cropped PNGs, restored star files, mobile layout, grid sides above the former cap, and preservation of the current simulation after device-limit or allocation failures. Run it with the same browser-check environment variables.
