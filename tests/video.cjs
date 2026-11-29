@@ -11,7 +11,7 @@ const { Input, BlobSource, MP4, WEBM } = require('mediabunny');
     const root = path.resolve(__dirname, '..');
     const { default_config, generate_resonators } = await import(pathToFileURL(root + '/src/js/cymatics.js'));
     const cfg = { ...default_config(), boundary: 'None', phaseMode: 'fixed', phase: .4, steps: 7, speed: 7, numResonators: 1, waveform: 'sine', frequency: .4, phase_multiplier: 1 };
-    cfg.resonators_list = generate_resonators(cfg);
+    cfg.waves_list = generate_resonators(cfg);
     const url = new URL(process.env.APP_URL || pathToFileURL(root + '/dist/index.html').href);
     url.searchParams.set('config', JSON.stringify(cfg));
     const output = await fs.mkdtemp(path.join(os.tmpdir(), 'cymatics-video-'));

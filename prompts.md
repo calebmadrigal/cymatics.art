@@ -140,7 +140,28 @@ Add a Maximum reflections field in the Boundary section, defaulting to 2. Allow 
 
 Add a full screen mode. Make it where the full screen button is below all the other buttons in the main view (below the goto button). Escape should exit full screen mode, and the side panel and top navigation bar should be hidden in full screen mode.
 
+
 ## Prompt 18 (executed with ChatGPT Sol 6.1 High)
 
 Fix bug on the full screen icon button - on initial page load, both the full screen and collapse icons are visible (but it works only showing the one icon when in full screen mode and when again collapsed). Bump to version 1.1.4.
 
+
+## Prompt 19 (executed with ChatGPT Sol 6.1 High)
+
+Rename the Resonators section to Wave Sources. Remove the Phase section and move the Phase controls into the Wave Sources section - just above the Number of resonators (Resonator list in Advanced mode). Add additional spacing in the Help modal between "Built by Caleb Madrigal" and the "Resonators" section (which should be renamed to Wave Sources). Bump to version 1.1.5.
+
+
+## Prompt 20 (executed with ChatGPT Sol 6.1 High)
+
+Actually, Add back the Phase section, but move it right above the Wave Sources section.
+
+
+## Prompt 21 (executed with ChatGPT Sol 6.1 High)
+
+Change the storage and url param from resonators_list to waves_list, and change the language to replace "resonators" with "wave sources" in the Help documentation. Also change the intro section in the Help modal to say the following...
+
+Cymatics.art (link to self) is a wave interference pattern generator. It my (link "my" to https://gods.art) way of sharing many of the techniques I've learned over years of playing and experimenting for playing with wave interference patterns to make math art. Technically, this is doesn't work quite like cymatics, but it is similar in look and feel, and is similarly wave-based.
+
+Note that this is a fully self-contained [Single-File Web App](https://gods.art/articles/single_file_web_apps), meaning the entire app is a single HTML file which can be downloaded and run offline.
+
+Help (make this an h2). -- note that below this should be the "Wave Sources" section. Bump to version 2.0.0.

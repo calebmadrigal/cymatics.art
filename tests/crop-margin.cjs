@@ -13,7 +13,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     const { version } = require(root + '/package.json');
     const cfg = { ...default_config(), boundary: 'Rectangle', boundaryWidth: 4, boundaryHeight: 2, boundaryRotationDegrees: 0, yHeight: 6,
         phaseMode: 'fixed', steps: 10, speed: 10, minOverride: 0, maxOverride: 1, colorMap: 'viridis', reverseColor: false, backgroundColor: '#123456',
-        resonators_list: [{ x: 0, y: 0, amplitude: 1, frequency: 0, phase_multiplier: 0, phase_offset: Math.PI / 2, waveform: 'sine' }] };
+        waves_list: [{ x: 0, y: 0, amplitude: 1, frequency: 0, phase_multiplier: 0, phase_offset: Math.PI / 2, waveform: 'sine' }] };
     const base = new URL(process.env.APP_URL || pathToFileURL(root + '/dist/index.html').href);
     const output = await fs.mkdtemp(path.join(os.tmpdir(), 'cymatics-margin-'));
     const browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });

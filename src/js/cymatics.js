@@ -38,7 +38,7 @@ export function default_config() {
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 7.5
     };
-    cfg.resonators_list = generate_resonators(cfg);
+    cfg.waves_list = generate_resonators(cfg);
     return cfg;
 }
 
@@ -77,6 +77,8 @@ export function validate_config(input) {
     for (const key of Object.keys(cfg)) {
         if (Object.hasOwn(input, key)) cfg[key] = input[key];
     }
+    // Older shared links, PNGs, JSON, and offline apps used resonators_list.
+    if (!Object.hasOwn(input, 'waves_list') && Object.hasOwn(input, 'resonators_list')) cfg.waves_list = input.resonators_list;
     if (!Object.hasOwn(input, 'maxReflections')) cfg.maxReflections = cfg.boundary === 'Circle' || (cfg.boundary === 'Custom' && cfg.sides > 12) ? 1 : 2;
     for (const key of ['advanced', 'reverseColor', 'invertColor']) {
         if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
@@ -113,8 +115,8 @@ export function validate_config(input) {
     }
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     if (typeof cfg.colorMap !== 'string') throw new Error('Invalid color map.');
-    if (!Array.isArray(cfg.resonators_list) || cfg.resonators_list.length < 1 || cfg.resonators_list.length > MAX_RESONATORS) throw new Error(`Use 1–${MAX_RESONATORS} resonators.`);
-    cfg.resonators_list = cfg.resonators_list.map(validate_resonator);
+    if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length < 1 || cfg.waves_list.length > MAX_RESONATORS) throw new Error(`Use 1–${MAX_RESONATORS} resonators.`);
+    cfg.waves_list = cfg.waves_list.map(validate_resonator);
     // The list is authoritative, including in Basic mode, until a Basic control changes.
     return cfg;
 }
@@ -126,7 +128,7 @@ export function rotate_point(point, degrees) {
 }
 
 export function rotated_resonators(cfg) {
-    return cfg.resonators_list.map(r => ({ ...r, ...rotate_point(r, cfg.resonatorRotationDegrees ?? 0) }));
+    return cfg.waves_list.map(r => ({ ...r, ...rotate_point(r, cfg.resonatorRotationDegrees ?? 0) }));
 }
 
 export function boundary_geometry(cfg) {
@@ -170,7 +172,7 @@ export function reflection_limit(cfg) {
 export function reflection_plan(cfg, geometry = boundary_geometry(cfg)) {
     const requestedDepth = cfg.maxReflections ?? (geometry.edges.length > 12 ? 1 : 2);
     number(requestedDepth, 'Maximum reflections', 0, reflection_limit(cfg), true);
-    const resonators = cfg.resonators_list.length, walls = geometry.edges.length;
+    const resonators = cfg.waves_list.length, walls = geometry.edges.length;
     let effectiveDepth = 0, pathCount = resonators, nextOrder = resonators * walls;
     for (let depth = 1; walls && depth <= requestedDepth; depth++) {
         if (pathCount + nextOrder > MAX_TOTAL_PATHS) break;

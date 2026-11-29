@@ -52,7 +52,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         console.log('PASS defaults, links, halo view, infinite-boundary crop unavailable');
 
         const cfg = { ...default_config(), boundary:'None', numResonators:1, distance:0, amplitude:2, frequency:0, phase_multiplier:1, phaseMode:'fixed', steps:4, maxReflections:1 };
-        cfg.resonators_list = generate_resonators({ ...cfg, waveform:'sine' }); cfg.waveform = 'sine';
+        cfg.waves_list = generate_resonators({ ...cfg, waveform:'sine' }); cfg.waveform = 'sine';
         await load(cfg);
         await page.locator('#phase').fill('1.5707963267948966'); await page.locator('#phase').press('Tab');
         assert.equal(await page.locator('#maxOverride').isDisabled(),false); await assertMin();

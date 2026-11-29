@@ -41,7 +41,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         // Verify actual GLSL output against the CPU reference with all operators.
         for (const operator of ['+', '-', '*', '/']) {
             const cfg = { ...default_config(), boundary: operator === '/' ? 'Binary Split' : 'Square', phaseMode: 'fixed', resonatorRotationDegrees: 27, boundaryRotationDegrees: 17, combineOperator: operator, fuzzyLevel: 24, colorMap: 'viridis', reverseColor: false, minOverride: null, maxOverride: null };
-            cfg.resonators_list = cfg.resonators_list.slice(0, 2).map(r => ({ ...r, waveform: 'sine', amplitude: 1, frequency: .23 }));
+            cfg.waves_list = cfg.waves_list.slice(0, 2).map(r => ({ ...r, waveform: 'sine', amplitude: 1, frequency: .23 }));
             await page.goto(origin + '/?config=' + encodeURIComponent(JSON.stringify(cfg)));
             await page.waitForFunction(() => document.getElementById('renderStatus').textContent.includes('reflected paths'));
             const pixels = await page.evaluate(() => {
@@ -110,7 +110,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         const share = new URL(await page.locator('#shareURL').inputValue());
         assert.equal(share.origin,'https://cymatics.art');
         const saved = JSON.parse(share.searchParams.get('config'));
-        assert.deepEqual(saved.resonators_list[3],{x:1.2,y:1.1,amplitude:4.2,frequency:1.7,phase_multiplier:0,phase_offset:1.571,waveform:'triangle'});
+        assert.deepEqual(saved.waves_list[3],{x:1.2,y:1.1,amplitude:4.2,frequency:1.7,phase_multiplier:0,phase_offset:1.571,waveform:'triangle'});
         assert.equal(saved.boundary,'Hexagon');
         assert.equal(saved.resonatorRotationDegrees,35); assert.equal(saved.boundaryRotationDegrees,20); assert.equal(saved.backgroundColor,'#123456');
         await page.locator('#shareModal .close-modal').click();

@@ -7,11 +7,11 @@ const near = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) < tolerance, 
 
 test('Basic resonators use the required JSON schema and a uniform arrangement', () => {
     const cfg = default_config();
-    assert.deepEqual(Object.keys(cfg.resonators_list[0]), ['x', 'y', 'amplitude', 'frequency', 'phase_multiplier', 'phase_offset', 'waveform']);
+    assert.deepEqual(Object.keys(cfg.waves_list[0]), ['x', 'y', 'amplitude', 'frequency', 'phase_multiplier', 'phase_offset', 'waveform']);
     assert.equal(cfg.phase_multiplier, -1);
     assert.equal(cfg.resonatorRotationDegrees, 0); assert.equal(cfg.boundaryRotationDegrees, 0);
     assert.equal(cfg.boundary, 'Binary Split'); assert.equal(cfg.radius, 8); assert.equal(cfg.fuzzyLevel, 22);
-    for (const r of cfg.resonators_list) near(Math.hypot(r.x, r.y), cfg.distance);
+    for (const r of cfg.waves_list) near(Math.hypot(r.x, r.y), cfg.distance);
     assert.deepEqual(generate_resonators({ ...cfg, numResonators: 1 })[0], { x: 0, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sinc' });
 });
 
@@ -29,13 +29,13 @@ test('all waveform values, signed phases and per-source phase parameters', () =>
 
 test('None has no reflected images and matches the original radial equation', () => {
     const cfg = { ...default_config(), resonatorRotationDegrees: 0, boundary: 'None' }, scene = build_sources(cfg), p = { x: .4, y: .7 };
-    assert.equal(scene.sources.length, cfg.resonators_list.length);
-    const expected = cfg.resonators_list.reduce((sum, r) => sum + wave_value(Math.hypot(p.x-r.x, p.y-r.y), r, cfg.phase), 0);
+    assert.equal(scene.sources.length, cfg.waves_list.length);
+    const expected = cfg.waves_list.reduce((sum, r) => sum + wave_value(Math.hypot(p.x-r.x, p.y-r.y), r, cfg.phase), 0);
     near(evaluate_field(p, scene, cfg), expected);
 });
 
 test('a planar wall gives the analytic mirror-source path length and interference', () => {
-    const cfg = { ...default_config(), resonatorRotationDegrees: 0, boundaryRotationDegrees: 0, boundary: 'Binary Split', radius: 2, resonators_list: [{ x: .5, y: .2, amplitude: 2, frequency: .7, phase_multiplier: 1, phase_offset: 0, waveform: 'sine' }] };
+    const cfg = { ...default_config(), resonatorRotationDegrees: 0, boundaryRotationDegrees: 0, boundary: 'Binary Split', radius: 2, waves_list: [{ x: .5, y: .2, amplitude: 2, frequency: .7, phase_multiplier: 1, phase_offset: 0, waveform: 'sine' }] };
     const scene = build_sources(cfg), p = { x: 1, y: .6 };
     const image = scene.sources.find(s => s.order === 1 && s.x > 2);
     near(image.x, 3.5); near(image.y, .2);
@@ -70,17 +70,17 @@ test('all boundaries clip the field and custom sides are respected', () => {
 
 test('reflected waves participate in every combine operator without NaN or infinity', () => {
     const cfg = { ...default_config(), boundary: 'Square', waveform: 'sine' };
-    cfg.resonators_list = generate_resonators(cfg);
+    cfg.waves_list = generate_resonators(cfg);
     const scene = build_sources(cfg), p = { x: .28, y: .39 };
     const values = scene.sources.filter(s => visible_source(p, s)).map(s => wave_value(Math.hypot(p.x-s.x,p.y-s.y),s,cfg.phase));
-    assert.ok(values.length > cfg.resonators_list.length);
+    assert.ok(values.length > cfg.waves_list.length);
     for (const op of ['+', '-', '*', '/']) {
         const value = evaluate_field(p, scene, { ...cfg, combineOperator: op });
         assert.ok(Number.isFinite(value));
         if (op === '+') near(value, values.reduce((a,b)=>a+b));
         if (op === '-') near(value, values.slice(1).reduce((a,b)=>a-b, values[0]));
     }
-    cfg.resonators_list.forEach(r => { r.amplitude = 0; });
+    cfg.waves_list.forEach(r => { r.amplitude = 0; });
     assert.ok(Number.isFinite(evaluate_field(p, build_sources(cfg), { ...cfg, combineOperator: '/' })));
 });
 
@@ -97,15 +97,37 @@ test('camera center and rotation agree with graph coordinates', () => {
 });
 
 test('settings round trip and invalid imported inputs cannot reach rendering', () => {
-    const cfg = default_config(); cfg.advanced = true; cfg.resonators_list[0].x = .789;
+    const cfg = default_config(); cfg.advanced = true; cfg.waves_list[0].x = .789;
     assert.deepEqual(validate_config(JSON.parse(JSON.stringify(cfg))),cfg);
-    for (const patch of [{ radius: 0 }, { sides: 3.5 }, { steps: 0 }, { phase: TAU + .1 }, { speed: Infinity }, { numResonators: 100 }, { resonators_list: [] }, { minOverride: 2, maxOverride: 1 }, { colorStart: -2 }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
-    assert.throws(()=>validate_resonator({ ...cfg.resonators_list[0], x: '2' }));
+    for (const patch of [{ radius: 0 }, { sides: 3.5 }, { steps: 0 }, { phase: TAU + .1 }, { speed: Infinity }, { numResonators: 100 }, { waves_list: [] }, { minOverride: 2, maxOverride: 1 }, { colorStart: -2 }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
+    assert.throws(()=>validate_resonator({ ...cfg.waves_list[0], x: '2' }));
+});
+
+test('legacy source lists migrate without losing coordinates or wave settings', async () => {
+    const cfg = default_config(); cfg.advanced = true;
+    cfg.waves_list = [{ x: 1.2, y: -2.3, amplitude: 7.5, frequency: 2.5, phase_multiplier: 0, phase_offset: 1.571, waveform: 'triangle' }];
+    const { waves_list, ...settings } = cfg;
+    const legacy = { ...settings, resonators_list: waves_list };
+    const restored = validate_config(JSON.parse(JSON.stringify(legacy)));
+    assert.deepEqual(restored, cfg);
+    assert.equal(Object.hasOwn(restored, 'resonators_list'), false);
+    assert.equal(Object.hasOwn(default_config(), 'resonators_list'), false);
+    const png = new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' });
+    assert.deepEqual(validate_config(await read_png_config(await add_png_config(png, legacy))), cfg);
+    assert.throws(() => validate_config({ ...legacy, resonators_list: [] }));
+    assert.throws(() => validate_config({ ...legacy, resonators_list: [{ ...waves_list[0], x: '1.2' }] }));
+});
+
+test('waves_list takes precedence when imported settings contain both names', () => {
+    const cfg = default_config();
+    assert.deepEqual(validate_config({ ...cfg, resonators_list: [] }), cfg);
+    assert.throws(() => validate_config({ ...cfg, waves_list: [], resonators_list: cfg.waves_list }));
+    assert.throws(() => validate_config({ ...cfg, waves_list: null, resonators_list: cfg.waves_list }));
 });
 
 test('PNG metadata preserves the full configuration and malformed files fail clearly', async () => {
     const png = new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')],{ type:'image/png' });
-    const cfg = default_config(); cfg.phase = 1.571; cfg.resonators_list[0].phase_offset = 1.571;
+    const cfg = default_config(); cfg.phase = 1.571; cfg.waves_list[0].phase_offset = 1.571;
     const result = await add_png_config(png,cfg);
     assert.deepEqual(await read_png_config(result),cfg);
     await assert.rejects(()=>read_png_config(png),/no Cymatics.art settings/);
@@ -116,11 +138,11 @@ test('PNG metadata preserves the full configuration and malformed files fail cle
 
 test('resonator rotation transforms source positions without changing stored coordinates', () => {
     const cfg = { ...default_config(), boundary: 'None', resonatorRotationDegrees: 90,
-        resonators_list: [{ x: 1, y: 0, amplitude: 2, frequency: 1, phase_multiplier: 1, phase_offset: 0, waveform: 'sine' }] };
+        waves_list: [{ x: 1, y: 0, amplitude: 2, frequency: 1, phase_multiplier: 1, phase_offset: 0, waveform: 'sine' }] };
     const scene = build_sources(cfg);
     near(scene.sources[0].x, 0); near(scene.sources[0].y, 1);
     near(evaluate_field({ x: 0, y: 1.25 }, scene, cfg), 2);
-    assert.deepEqual([cfg.resonators_list[0].x, cfg.resonators_list[0].y], [1, 0]);
+    assert.deepEqual([cfg.waves_list[0].x, cfg.waves_list[0].y], [1, 0]);
 });
 
 test('boundary rotation changes polygon clipping and parallel-wall reflection geometry', () => {
@@ -129,7 +151,7 @@ test('boundary rotation changes polygon clipping and parallel-wall reflection ge
     assert.ok(inside_boundary(p, boundary_geometry(cfg), 3));
     assert.equal(inside_boundary(p, boundary_geometry({ ...cfg, boundaryRotationDegrees: 45 }), 3), false);
     const split = { ...cfg, boundary: 'Binary Split', radius: 2, boundaryRotationDegrees: 90, numResonators: 1 };
-    split.resonators_list = generate_resonators(split);
+    split.waves_list = generate_resonators(split);
     const scene = build_sources(split);
     assert.equal(inside_boundary({ x: 0, y: 3 }, scene.geometry, 2), false);
     assert.ok(inside_boundary({ x: 3, y: 0 }, scene.geometry, 2));
@@ -165,7 +187,7 @@ test('rectangle uses independent dimensions and rotates walls and mirror sources
     const rotated = boundary_geometry({ ...cfg, boundaryRotationDegrees: 90 });
     assert.ok(inside_boundary({ x: .9, y: 3.9 }, rotated, cfg.radius));
     assert.equal(inside_boundary({ x: 1.1, y: 0 }, rotated, cfg.radius), false);
-    assert.equal(build_sources(cfg).sources.length, cfg.resonators_list.length * 17);
+    assert.equal(build_sources(cfg).sources.length, cfg.waves_list.length * 17);
     for (const patch of [{ boundaryWidth: 0 }, { boundaryHeight: Infinity }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
 });
 
@@ -210,7 +232,7 @@ test('max override defaults to 1 and persists through wave, geometry, phase and 
     for (const patch of [{ amplitude: 2 }, { frequency: 3 }, { boundary: 'Circle' }, { boundaryWidth: 9 },
         { boundaryRotationDegrees: 12 }, { resonatorRotationDegrees: 15 }, { combineOperator: '*' },
         { xCenter: 1 }, { yHeight: 12 }, { steps: 60 }, { phase: 1 },
-        { resonators_list: cfg.resonators_list.map((r, i) => i ? r : { ...r, phase_offset: .5 }) }]) {
+        { waves_list: cfg.waves_list.map((r, i) => i ? r : { ...r, phase_offset: .5 }) }]) {
         const next = config_with_patch(cfg, patch);
         assert.equal(next.maxOverride, 1, JSON.stringify(patch));
         assert.equal(next.minOverride, 0);
@@ -221,7 +243,7 @@ test('max override defaults to 1 and persists through wave, geometry, phase and 
 test('animation, playback, colors, and unchanged fields preserve the selected maximum', () => {
     const cfg = { ...default_config(), maxOverride: 8 };
     for (const patch of [{ phaseMode: 'fixed' }, { speed: 60 }, { colorMap: 'viridis' }, { backgroundColor: '#123456' },
-        { fuzzyLevel: 20 }, { amplitude: cfg.amplitude }, { resonators_list: structuredClone(cfg.resonators_list) }]) {
+        { fuzzyLevel: 20 }, { amplitude: cfg.amplitude }, { waves_list: structuredClone(cfg.waves_list) }]) {
         assert.equal(config_with_patch(cfg, patch).maxOverride, 8);
     }
     assert.equal(config_with_patch(cfg, { phase: 1 }).maxOverride, 8);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { default_config, validate_config, config_with_patch, build_sources, reflection_plan, visible_source, wave_value, evaluate_field, generate_resonators, rotate_point, MAX_TOTAL_PATHS, MAX_SPLIT_REFLECTIONS } from '../src/js/cymatics.js';
 import { source_texture_data } from '../src/js/cymatics_glsl.js';
 const near = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) < tolerance, `${a} != ${b}`);
-function config(patch = {}) { const cfg = { ...default_config(), ...patch }; cfg.resonators_list = generate_resonators(cfg); return cfg; }
+function config(patch = {}) { const cfg = { ...default_config(), ...patch }; cfg.waves_list = generate_resonators(cfg); return cfg; }
 
 test('reflection depth defaults, limits, imports and boundary changes preserve explicit color overrides', () => {
     const cfg = default_config(); assert.equal(cfg.maxReflections, 2);
@@ -22,9 +22,9 @@ test('reflection depth defaults, limits, imports and boundary changes preserve e
 test('zero reflections retains direct waves and boundary clipping', () => {
     for (const boundary of ['Binary Split', 'Triangle', 'Circle', 'Rectangle', 'Custom', 'None']) {
         const cfg = config({ boundary, maxReflections: 0 }); const scene = build_sources(cfg);
-        assert.equal(scene.sources.length, cfg.resonators_list.length); assert.equal(scene.effectiveDepth, 0);
+        assert.equal(scene.sources.length, cfg.waves_list.length); assert.equal(scene.effectiveDepth, 0);
         assert.ok(scene.sources.every(s => s.order === 0));
-        near(evaluate_field({ x: .2, y: .3 }, scene, cfg), cfg.resonators_list.reduce((sum, r) => sum + wave_value(Math.hypot(r.x - .2, r.y - .3), r, cfg.phase), 0));
+        near(evaluate_field({ x: .2, y: .3 }, scene, cfg), cfg.waves_list.reduce((sum, r) => sum + wave_value(Math.hypot(r.x - .2, r.y - .3), r, cfg.phase), 0));
         if (boundary !== 'None') assert.equal(evaluate_field({ x: 1e6, y: 1e6 }, scene, cfg), null);
     }
 });
@@ -52,12 +52,12 @@ test('path budget chooses complete levels equally for all resonators before gene
 
 test('higher rectangle reflections match an independent analytic lattice of image sources', () => {
     const cfg = config({ boundary: 'Rectangle', boundaryWidth: 4, boundaryHeight: 2, numResonators: 1, maxReflections: 8, phase: .7 });
-    cfg.resonators_list = [{ x: .37, y: .21, amplitude: 1, frequency: .23, phase_multiplier: -1, phase_offset: .4, waveform: 'sine' }];
+    cfg.waves_list = [{ x: .37, y: .21, amplitude: 1, frequency: .23, phase_multiplier: -1, phase_offset: .4, waveform: 'sine' }];
     const scene = build_sources(cfg), depth = scene.effectiveDepth;
     assert.equal(depth, 7);
     const images = [];
     for (let x = -depth; x <= depth; x++) for (let y = -depth; y <= depth; y++) {
-        if (Math.abs(x) + Math.abs(y) <= depth) images.push({ ...cfg.resonators_list[0], x: x * 4 + (Math.abs(x) % 2 ? -1 : 1) * .37, y: y * 2 + (Math.abs(y) % 2 ? -1 : 1) * .21 });
+        if (Math.abs(x) + Math.abs(y) <= depth) images.push({ ...cfg.waves_list[0], x: x * 4 + (Math.abs(x) % 2 ? -1 : 1) * .37, y: y * 2 + (Math.abs(y) % 2 ? -1 : 1) * .21 });
     }
     assert.equal(images.length, 1 + 2 * depth * (depth + 1));
     const key = s => `${s.x.toFixed(6)},${s.y.toFixed(6)}`;
@@ -80,7 +80,7 @@ test('every unfolded finite wall must be crossed in order, including the third a
 
 test('Binary Split supports 256 bounces with analytic image positions and constant-size wall records', () => {
     const cfg = config({ boundary: 'Binary Split', radius: 2, numResonators: 1, maxReflections: 256 });
-    cfg.resonators_list[0].x = .31; cfg.resonators_list[0].y = .2;
+    cfg.waves_list[0].x = .31; cfg.waves_list[0].y = .2;
     const scene = build_sources(cfg); assert.equal(scene.sources.length, 513); assert.equal(scene.effectiveDepth, 256);
     for (const depth of [1, 2, 3, 8, 64, 128, 256]) {
         const sources = scene.sources.filter(s => s.order === depth).sort((a, b) => a.x - b.x);

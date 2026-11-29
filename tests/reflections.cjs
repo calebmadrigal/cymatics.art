@@ -22,12 +22,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         const cfg = { ...default_config(), phaseMode: 'fixed', phase: .7, radius: 4, boundaryWidth: 6, boundaryHeight: 4,
             resonatorRotationDegrees: 23, boundaryRotationDegrees: 17, yHeight: 6, waveform: 'sine', frequency: .137, amplitude: .9,
             colorMap: 'viridis', reverseColor: false, minOverride: null, maxOverride: null, ...patch };
-        cfg.resonators_list = generate_resonators(cfg); return cfg;
+        cfg.waves_list = generate_resonators(cfg); return cfg;
     }
     async function load(cfg) {
         const url = new URL(process.env.APP_URL || pathToFileURL(root + '/dist/index.html').href);
         url.searchParams.set('config', JSON.stringify(cfg)); await page.goto(url.href);
-        const count = build_sources(cfg).sources.length - cfg.resonators_list.length;
+        const count = build_sources(cfg).sources.length - cfg.waves_list.length;
         await page.waitForFunction(count => document.getElementById('renderStatus').textContent.includes(`${count} reflected paths`), count);
         assert.equal(await page.locator('#errorBanner').isVisible(), false);
     }

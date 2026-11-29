@@ -50,7 +50,7 @@ function update_position_preview(cfg) {
     const displayScale = Math.min(cssWidth / 480, cssHeight / 340);
     const w = cssWidth / displayScale, h = cssHeight / displayScale;
     ctx.setTransform(preview.width / w, 0, 0, preview.height / h, 0, 0);
-    const extent = Math.max(cfg.boundary === 'Rectangle' ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.resonators_list.map(r => Math.hypot(r.x, r.y)), 1) * 1.2;
+    const extent = Math.max(cfg.boundary === 'Rectangle' ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y)), 1) * 1.2;
     const scale = Math.min(w, h) / (2 * extent);
     const xy = p => [w / 2 + p.x * scale, h / 2 - p.y * scale];
     ctx.clearRect(0, 0, w, h);
@@ -125,11 +125,11 @@ function sync_ui(cfg) {
         $(key).disabled = !enabled; set_switch(key + 'Toggle', enabled);
         if (document.activeElement !== $(key)) $(key).value = cfg[key] ?? '';
     }
-    const nextListKey = JSON.stringify(cfg.resonators_list);
+    const nextListKey = JSON.stringify(cfg.waves_list);
     if (nextListKey !== listKey) {
         listKey = nextListKey;
-        selectedIndex = Math.min(selectedIndex, cfg.resonators_list.length - 1);
-        $('resonatorsList').replaceChildren(...cfg.resonators_list.map((r, i) => {
+        selectedIndex = Math.min(selectedIndex, cfg.waves_list.length - 1);
+        $('resonatorsList').replaceChildren(...cfg.waves_list.map((r, i) => {
             const option = document.createElement('option'); option.value = i;
             option.textContent = `${i + 1}. ${r.waveform}  (${+r.x.toFixed(2)}, ${+r.y.toFixed(2)})`;
             option.title = `Amplitude ${r.amplitude}, frequency ${r.frequency}, phase ×${r.phase_multiplier} + ${r.phase_offset}`;
@@ -137,9 +137,9 @@ function sync_ui(cfg) {
         }));
         $('resonatorsList').value = selectedIndex;
     }
-    $('addResonatorButton').disabled = cfg.resonators_list.length >= MAX_RESONATORS;
-    $('removeResonatorButton').disabled = cfg.resonators_list.length <= 1;
-    const nextSceneKey = JSON.stringify([cfg.resonators_list, cfg.resonatorRotationDegrees, cfg.boundary, cfg.radius, cfg.sides, cfg.boundaryRotationDegrees, cfg.boundaryWidth, cfg.boundaryHeight, cfg.maxReflections]);
+    $('addResonatorButton').disabled = cfg.waves_list.length >= MAX_RESONATORS;
+    $('removeResonatorButton').disabled = cfg.waves_list.length <= 1;
+    const nextSceneKey = JSON.stringify([cfg.waves_list, cfg.resonatorRotationDegrees, cfg.boundary, cfg.radius, cfg.sides, cfg.boundaryRotationDegrees, cfg.boundaryWidth, cfg.boundaryHeight, cfg.maxReflections]);
     if (sceneKey !== nextSceneKey) { sceneKey = nextSceneKey; scene = build_sources(cfg); }
     const budgetHint = cfg.boundary === 'None' ? 'No boundary reflections.' : scene.limited ? `Using ${scene.effectiveDepth} of ${scene.requestedDepth} reflections: deeper complete levels exceed the ${scene.pathBudget.toLocaleString()}-path budget (${scene.pathCount.toLocaleString()} paths in use).` : `${scene.pathCount.toLocaleString()} / ${scene.pathBudget.toLocaleString()} total paths · up to ${scene.effectiveDepth} reflections.`;
     if ($('reflectionBudgetHint').textContent !== budgetHint) $('reflectionBudgetHint').textContent = budgetHint;
@@ -158,7 +158,7 @@ function render() {
     try {
         sampledRange = renderer.draw(config.get(), scene);
         $('minDisplay').textContent = sampledRange.min.toPrecision(3); $('maxDisplay').textContent = sampledRange.max.toPrecision(3);
-        $('renderStatus').textContent = `${config.get().resonators_list.length} resonators · ${scene.sources.length - config.get().resonators_list.length} reflected paths`;
+        $('renderStatus').textContent = `${config.get().waves_list.length} resonators · ${scene.sources.length - config.get().waves_list.length} reflected paths`;
         $('errorBanner').hidden = true;
     } catch (error) { show_error(error); }
 }
@@ -173,7 +173,7 @@ for (const input of document.querySelectorAll('[data-config]')) {
         if (input.value === '' || !input.checkValidity()) return;
         const key = input.dataset.config, value = (input.tagName === 'SELECT' || input.type === 'color') ? input.value : Number(input.value);
         const patch = { [key]: value };
-        if (basicKeys.includes(key)) patch.resonators_list = generate_resonators({ ...config.get(), ...patch });
+        if (basicKeys.includes(key)) patch.waves_list = generate_resonators({ ...config.get(), ...patch });
         try { update_config(patch); }
         catch (error) { input.setCustomValidity(error.message); }
     }
@@ -227,7 +227,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 function edit_resonator(index = null) {
     editIndex = index;
     const cfg = config.get();
-    const resonator = index === null ? { x: 0, y: 0, amplitude: cfg.amplitude, frequency: cfg.frequency, phase_multiplier: cfg.phase_multiplier, phase_offset: 0, waveform: cfg.waveform } : cfg.resonators_list[index];
+    const resonator = index === null ? { x: 0, y: 0, amplitude: cfg.amplitude, frequency: cfg.frequency, phase_multiplier: cfg.phase_multiplier, phase_offset: 0, waveform: cfg.waveform } : cfg.waves_list[index];
     for (const [key, value] of Object.entries(resonator)) $('edit_' + key).value = value;
     $('resonatorError').textContent = ''; $('resonatorModalTitle').textContent = index === null ? 'Add resonator' : `Edit resonator ${index + 1}`;
     open_dialog('resonatorModal');
@@ -237,8 +237,8 @@ $('resonatorsList').addEventListener('dblclick', () => edit_resonator(selectedIn
 $('addResonatorButton').addEventListener('click', () => edit_resonator());
 $('editResonatorButton').addEventListener('click', () => edit_resonator(selectedIndex));
 $('removeResonatorButton').addEventListener('click', () => {
-    if (config.get().resonators_list.length <= 1) return;
-    update_config({ resonators_list: config.get().resonators_list.filter((_, i) => i !== selectedIndex) });
+    if (config.get().waves_list.length <= 1) return;
+    update_config({ waves_list: config.get().waves_list.filter((_, i) => i !== selectedIndex) });
 });
 $('resonatorForm').addEventListener('submit', event => {
     event.preventDefault();
@@ -248,9 +248,9 @@ $('resonatorForm').addEventListener('submit', event => {
             if ($('edit_' + key).value === '') throw new Error('Complete every resonator field.');
             r[key] = key === 'waveform' ? $('edit_' + key).value : Number($('edit_' + key).value);
         }
-        const resonator = validate_resonator(r), list = [...config.get().resonators_list];
+        const resonator = validate_resonator(r), list = [...config.get().waves_list];
         if (editIndex === null) { list.push(resonator); selectedIndex = list.length - 1; } else list[editIndex] = resonator;
-        update_config({ resonators_list: list }); $('resonatorModal').close();
+        update_config({ waves_list: list }); $('resonatorModal').close();
     } catch (error) { $('resonatorError').textContent = error.message; }
 });
 
@@ -268,7 +268,7 @@ $('zoomOutButton').addEventListener('click', () => zoom(1.5));
 $('homeButton').addEventListener('click', () => {
     const cfg = config.get(), bounds = canvas.getBoundingClientRect();
     const geometryBounds = boundary_view_bounds({ ...cfg, rotationDegrees: 0 });
-    const radius = cfg.boundary === 'None' ? Math.max(2, ...cfg.resonators_list.map(r => Math.hypot(r.x, r.y))) : cfg.radius;
+    const radius = cfg.boundary === 'None' ? Math.max(2, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y))) : cfg.radius;
     const yHeight = Math.max(.0001, Math.min(100000, geometryBounds ? 1.25 * Math.max(geometryBounds.height, geometryBounds.width * bounds.height / bounds.width) : 2.5 * radius * Math.max(1, bounds.height / bounds.width)));
     update_config({ xCenter: 0, yCenter: 0, yHeight, rotationDegrees: 0 });
 });
