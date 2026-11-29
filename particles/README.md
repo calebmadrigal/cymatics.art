@@ -1,0 +1,65 @@
+# Cymatics.art/Particles
+
+A separate particle version of [Cymatics.art](https://cymatics.art), with the same FuzzyGraph-style interface and single-file build pipeline. Cells on a square lattice store displacement and velocity. Sine sources add forces; configurable convolution kernels couple neighboring cells. The canonical app/share URL is `https://cymatics.art/particles/`.
+
+## Build and run
+
+```sh
+cd /Users/caleb/Repos/cymatics.art/particles
+npm ci
+npm run build
+npm run serve
+```
+
+Open `http://localhost:8000`. `dist/index.html` and `dist/Cymatics.art.Particles.html` are self-contained and also open directly from disk, offline. `npm run dev` starts Parcel on port 1234. In the existing parent checkout the app can reuse the already installed parent dependencies; a standalone copy uses its own `npm ci` and lockfile.
+
+The project uses the same Parcel, Tailwind, plain JavaScript, nanostores, WebGL 2, PNG metadata and Mediabunny video pipeline as the parent. Runtime scripts, styles, colormaps, kernels and icons are embedded in the HTML. WebGL 2 and `EXT_color_buffer_float` are required. No server is required after building. `wrangler.jsonc` serves this app's `dist` as static assets if it is deployed separately; for hosting beneath the original site, copy the particle build into that site's `dist/particles/` after building both apps.
+
+## Simulation
+
+Each cell stores `(u, v)`, displacement and velocity. For a wave rule, one step computes a normalized kernel convolution `L(u)` and source force `F`, then uses:
+
+```text
+v_next = (v + 0.8 * (coupling * L(u) + 0.12 * F)) * (1 - damping) * (1 - edge_loss)
+u_next = u + 0.8 * v_next
+```
+
+The source force is `amplitude * sin(frequency * phase * phase_multiplier + phase_offset)`, with unwrapped phase `2*pi*step/phase_steps`. Live Speed changes how many cellular steps occur per wall-clock second. It does not change the fixed numerical time step. A source's radius spreads force over a circular Gaussian footprint in cell units, or 0 selects a single nearest cell. The cells' existing displacement and velocity are never replaced by a source. Frequency controls cycles per global phase cycle for multiplier 1; multiplier 0 yields a constant force selected by the offset.
+
+Presets: Circular ripples (default), Soft Gaussian waves, Cardinal waves, Diagonal waves, Horizontal waves, Vertical waves, Gaussian diffusion, Mexican hat waves, and Custom. Gaussian diffusion is first order, with zero velocity and `u_next = (u + 0.4*coupling*L(u) + 0.08*F) * (1-edge_loss)`. Other presets are second order. Preset centers balance their neighbors so constant fields remain constant away from absorbing edges. Kernels are normalized by the sum of the absolute non-center weights. Custom coefficients, including the center, participate in the convolution.
+
+Kernel width and height range independently from 1 to 15; 3x3, 5x5, 4x4 and 9x3 are supported. Custom displays a scrollable coefficient matrix. The outlined origin is at `floor(width/2), floor(height/2)`. Top rows correspond to positive Y. Even shapes have an asymmetric footprint. The core grid is square; hexagonal lattices are not part of this implementation.
+
+Boundaries match the original app: None, Circle, Binary Split, Triangle, Square, Rectangle, named polygons through 12 sides, and Custom through 128 sides. The grid has independent 16–512 cell counts in X/Y. Cells have equal physical sizes on both axes, and a shape mask disables cells outside the boundary. Rotated shapes fit inside the lattice with padding. Circle uses the parent's 64-sided approximation. None and Binary Split's open directions still have finite, absorbing outer grid edges.
+
+A stencil sample that crosses a wall is reflected through the wall and multiplied by Reflection power / 100. Corner samples can cross several walls. At 100% samples are reflected; lower values also add a sponge layer, and 0% suppresses reflected samples. This is a discrete absorbing approximation, not a perfectly matched layer. Values above 100% amplify reflected motion. Custom signed kernels can grow, too. Displacement and velocity are bounded to +/-10,000; per-crossing reflection gain is capped at 10,000 to prevent numerical overflow. Boundary cells and very short wavelengths retain some lattice anisotropy.
+
+Starting Arrangement fills active cells with Default starting value (0 by default). Individual signed points replace their nearest starting cell; the last point wins if several map to the same cell. A circle generator appends evenly spaced starting points. Points outside the active domain are ignored. Starting velocity is zero.
+
+Play/Pause stops both cell updates and phase. Single-step pauses and advances exactly one step. Restart reapplies the starting arrangement at Step 0. Physical edits (sources, phase-step count, footprint, boundaries, grid size, starting values, rule, kernel, coupling and damping) restart consistently. Camera, color, smoothing, playback speed and pause changes preserve all cells. Dialogs and hidden tabs pause updates. The bottom-right Step counter reports completed cellular steps.
+
+## Saving and sharing
+
+The existing Save modal offers PNG and Video, plus Save JSON. PNG metadata, JSON and versioned offline HTML include the complete displacement/velocity snapshot and step; Open resumes exactly. The format has its own `app: "Cymatics.art/Particles"` identity so parent wave-equation files cannot silently load with different behavior. Snapshot data is base64 little-endian Float32 pairs. Shared links carry the configuration and step instead of the much larger snapshot; opening a link replays in interruptible batches from the starting arrangement. Restart cancels replay.
+
+Video has resolution, FPS and frame-count controls. The first frame is the current state, then each frame advances one simulation step. Duration is exactly Frames/FPS; live Speed does not alter export sampling. Export uses a separate GPU state, leaving the main cells and step unchanged. MP4/WebCodecs is preferred, WebM is the fallback; older browsers can use the inherited MediaRecorder path. Source metadata identifies `cymatics.art/particles`. Videos are not forced to loop. Five minutes / 512 MB limits and cancellation are retained.
+
+Closed boundaries fully in view can be cropped. Linked dimensions preserve the shape's aspect ratio, with a pixel margin inside the selected output dimensions. PNG pixels outside the shape are transparent; video pixels use Background Color. None and Binary Split cannot be cropped.
+
+## Validation
+
+```sh
+npm test
+npm run build
+```
+
+The core tests cover source forcing, phase, preset balance, radial symmetry, rectangular/even kernels, center coefficients, all shape masks, reflection gain, signed starting arrangements, snapshot/PNG round trips, validation and video frame plans.
+
+For browser checks, serve the project root (including source modules) and provide an installed Playwright/Chromium and optional ffprobe path:
+
+```sh
+python3 -m http.server 8173 --bind 127.0.0.1
+PLAYWRIGHT_MODULE=/path/to/playwright CHROMIUM_PATH=/path/to/chromium APP_URL=http://127.0.0.1:8173/dist/index.html node tests/browser.cjs
+```
+
+Browser checks compare actual GPU states against the CPU reference, exercise source/starting-point editing, kernel resizing, state-preserving view controls, deterministic shared links, PNG/offline round trips, exact video frames and metadata, cancellation, mobile layout and fullscreen. `FFPROBE_PATH` defaults to `/opt/homebrew/bin/ffprobe`.

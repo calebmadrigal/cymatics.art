@@ -1,0 +1,213 @@
+// Continuous-valued cellular waves on a square lattice. The browser runs the
+// same update on the GPU; this reference is also used for numerical checks.
+import { TAU, rotate_point, boundary_geometry } from './geometry.js';
+export { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './geometry.js';
+export const MAX_SOURCES = 32;
+export const MAX_POINTS = 4096;
+export const STATE_LIMIT = 10000;
+export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
+export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal waves', 'Diagonal waves', 'Horizontal waves', 'Vertical waves', 'Gaussian diffusion', 'Mexican hat waves', 'Custom'];
+
+export function default_config() {
+    return {
+        app: 'Cymatics.art/Particles', version: 1, playing: true,
+        waves_list: [-1, 1].map(side => ({ x: side * 1.5, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' })),
+        resonatorRotationDegrees: 0, speed: 30, steps: 60, sourceRadius: 1.5,
+        boundary: 'Binary Split', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 0,
+        reflectionPower: 100, gridWidth: 192, gridHeight: 192,
+        defaultValue: 0, starting_points: [],
+        cellRule: 'Circular ripples', kernelWidth: 5, kernelHeight: 5,
+        custom_kernel: preset_kernel('Circular ripples', 5, 5), coupling: 1, damping: 0.006,
+        smoothing: 50, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
+        backgroundColor: '#0e1116', colorMap: 'gnuplot2', reverseColor: true, invertColor: false,
+        colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
+        xCenter: 0, yCenter: 0, yHeight: 18, step: 0
+    };
+}
+
+export function finite(value, name, min = -1e6, max = 1e6, integer = false) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))) throw new Error(`${name} must be ${integer ? 'an integer' : 'a finite number'} between ${min} and ${max}.`);
+    return value;
+}
+
+export function validate_source(r) {
+    if (!r || typeof r !== 'object') throw new Error('Invalid wave source.');
+    return { x: finite(r.x, 'X'), y: finite(r.y, 'Y'), amplitude: finite(r.amplitude, 'Amplitude', -1000, 1000), frequency: finite(r.frequency, 'Frequency', 0, 1000), phase_multiplier: finite(r.phase_multiplier, 'Phase multiplier', -1000, 1000), phase_offset: finite(r.phase_offset, 'Phase offset', 0, TAU), waveform: 'sine' };
+}
+
+export function validate_point(p) {
+    if (!p || typeof p !== 'object') throw new Error('Invalid starting point.');
+    return { x: finite(p.x, 'X'), y: finite(p.y, 'Y'), value: finite(p.value, 'Starting value', -STATE_LIMIT, STATE_LIMIT) };
+}
+
+export function validate_config(input) {
+    if (!input || input.app !== 'Cymatics.art/Particles' || input.version !== 1) throw new Error('Please open a Cymatics.art/Particles configuration. The wave-equation app uses a different simulation.');
+    const cfg = default_config();
+    for (const key of Object.keys(cfg)) if (Object.hasOwn(input, key)) cfg[key] = input[key];
+    for (const key of ['playing', 'reverseColor', 'invertColor']) if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
+    if (!BOUNDARIES.includes(cfg.boundary) || !CELL_RULES.includes(cfg.cellRule)) throw new Error('Unknown boundary or cellular rule.');
+    for (const key of ['resonatorRotationDegrees', 'boundaryRotationDegrees', 'rotationDegrees']) finite(cfg[key], key, -36000, 36000);
+    finite(cfg.radius, 'Radius', .001, 10000); finite(cfg.sides, 'Sides', 3, 128, true);
+    finite(cfg.boundaryWidth, 'Boundary width', .001, 10000); finite(cfg.boundaryHeight, 'Boundary height', .001, 10000);
+    finite(cfg.gridWidth, 'Grid X', 16, 512, true); finite(cfg.gridHeight, 'Grid Y', 16, 512, true);
+    finite(cfg.reflectionPower, 'Reflection power', 0, Number.MAX_VALUE);
+    finite(cfg.speed, 'Speed', .1, 240); finite(cfg.steps, 'Phase steps', 1, 10000, true); finite(cfg.sourceRadius, 'Source radius', 0, 12);
+    finite(cfg.defaultValue, 'Default starting value', -STATE_LIMIT, STATE_LIMIT);
+    finite(cfg.kernelWidth, 'Kernel width', 1, 15, true); finite(cfg.kernelHeight, 'Kernel height', 1, 15, true);
+    finite(cfg.coupling, 'Coupling', 0, 2); finite(cfg.damping, 'Damping', 0, 1); finite(cfg.smoothing, 'Smoothing', 0, 100);
+    finite(cfg.xCenter, 'Center X'); finite(cfg.yCenter, 'Center Y'); finite(cfg.yHeight, 'View height', .0001, 100000);
+    finite(cfg.step, 'Step', 0, 1e9, true);
+    for (const key of ['minOverride', 'maxOverride']) if (cfg[key] !== null) finite(cfg[key], key, 0, 1e20);
+    if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
+    if (typeof cfg.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.backgroundColor)) throw new Error('Background Color must be a six-digit hex color.');
+    if (typeof cfg.colorMap !== 'string') throw new Error('Invalid color map.');
+    finite(cfg.colorStart, 'Color start', 0, 255); finite(cfg.colorCycles, 'Color cycles', 0.01, 100);
+    finite(cfg.hueShiftDegrees, 'Hue shift', -360, 360); finite(cfg.saturationPercent, 'Saturation', -100, 100); finite(cfg.luminosityPercent, 'Luminosity', -100, 100);
+    if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length > MAX_SOURCES) throw new Error(`Use at most ${MAX_SOURCES} wave sources.`);
+    cfg.waves_list = cfg.waves_list.map(validate_source);
+    if (!Array.isArray(cfg.starting_points) || cfg.starting_points.length > MAX_POINTS) throw new Error(`Use at most ${MAX_POINTS} starting points.`);
+    cfg.starting_points = cfg.starting_points.map(validate_point);
+    if (!Array.isArray(cfg.custom_kernel) || cfg.custom_kernel.length !== cfg.kernelWidth * cfg.kernelHeight) throw new Error('The custom kernel must have exactly Width × Height values.');
+    cfg.custom_kernel = cfg.custom_kernel.map(v => finite(v, 'Kernel value', -1000, 1000));
+    if (input.snapshot !== undefined) {
+        const s = input.snapshot;
+        if (!s || s.width !== cfg.gridWidth || s.height !== cfg.gridHeight || typeof s.data !== 'string' || s.data.length !== Math.ceil(cfg.gridWidth * cfg.gridHeight * 8 / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s.data)) throw new Error('Invalid simulation snapshot.');
+        decode_snapshot(s); cfg.snapshot = { width: s.width, height: s.height, data: s.data };
+    }
+    return cfg;
+}
+
+export function preset_kernel(rule, width, height) {
+    const radius = Math.max(1, Math.min(width, height) / 2), sigma = rule === 'Soft Gaussian waves' ? Math.max(width, height) / 2 : Math.max(0.75, Math.min(width, height) / 4);
+    const values = Array.from({ length: width * height }, (_, i) => {
+        const x = i % width - Math.floor(width / 2), y = Math.floor(i / width) - Math.floor(height / 2), d2 = x*x + y*y;
+        if (!d2) return 0;
+        if (rule === 'Cardinal waves') return Math.abs(x) + Math.abs(y) === 1 ? 1 : 0;
+        if (rule === 'Diagonal waves') return Math.abs(x) === 1 && Math.abs(y) === 1 ? 1 : 0;
+        if (rule === 'Horizontal waves') return y === 0 ? Math.exp(-x*x / (2*sigma*sigma)) : 0;
+        if (rule === 'Vertical waves') return x === 0 ? Math.exp(-y*y / (2*sigma*sigma)) : 0;
+        if (rule === 'Mexican hat waves') return (1 - d2 / (2*sigma*sigma)) * Math.exp(-d2 / (2*sigma*sigma));
+        if (rule === 'Circular ripples' && d2 > radius*radius) return 0;
+        return Math.exp(-d2 / (2*sigma*sigma));
+    });
+    const center = Math.floor(height/2)*width + Math.floor(width/2);
+    values[center] = -values.reduce((sum,v) => sum+v,0);
+    return values;
+}
+
+export function resize_kernel(values, oldWidth, oldHeight, width, height) {
+    return Array.from({ length: width * height }, (_, i) => {
+        const x = i % width - Math.floor(width/2) + Math.floor(oldWidth/2), y = Math.floor(i/width) - Math.floor(height/2) + Math.floor(oldHeight/2);
+        return x >= 0 && y >= 0 && x < oldWidth && y < oldHeight ? values[y*oldWidth+x] : 0;
+    });
+}
+
+export function kernel_weights(cfg) {
+    const values = cfg.cellRule === 'Custom' ? cfg.custom_kernel : preset_kernel(cfg.cellRule, cfg.kernelWidth, cfg.kernelHeight);
+    // A preset center balances its neighbors; Custom may choose a different response.
+    const center = Math.floor(cfg.kernelHeight/2)*cfg.kernelWidth + Math.floor(cfg.kernelWidth/2);
+    const sum = values.reduce((s, v, i) => s + (i === center ? 0 : Math.abs(v)), 0);
+    return new Float32Array(values.map(v => v / (sum || 1)));
+}
+
+export function circle_points(count, radius, value, x = 0, y = 0) {
+    finite(count, 'Point count', 1, 512, true); finite(radius, 'Circle radius', 0, 10000);
+    return Array.from({ length: count }, (_, i) => validate_point({ x: x + radius*Math.cos(TAU*i/count), y: y + radius*Math.sin(TAU*i/count), value }));
+}
+
+export function grid_domain(cfg) {
+    const geometry = boundary_geometry(cfg);
+    const walls = geometry.kind === 1 ? geometry.edges.map(([a,b]) => {
+        const dx = b.x-a.x, dy = b.y-a.y, length = Math.hypot(dx,dy), nx = dy/length, ny = -dx/length;
+        return [nx, ny, nx*a.x+ny*a.y];
+    }) : geometry.kind === 2 ? [[geometry.normal.x, geometry.normal.y, cfg.radius], [-geometry.normal.x, -geometry.normal.y, cfg.radius]] : [];
+    const extentX = geometry.kind === 1 ? Math.max(...geometry.vertices.map(v => Math.abs(v.x))) : cfg.radius;
+    const extentY = geometry.kind === 1 ? Math.max(...geometry.vertices.map(v => Math.abs(v.y))) : cfg.radius;
+    const cellSize = Math.max(2*extentX/(cfg.gridWidth-12), 2*extentY/(cfg.gridHeight-12));
+    const domain = { width: cfg.gridWidth, height: cfg.gridHeight, cellSize, minX: -cfg.gridWidth*cellSize/2, minY: -cfg.gridHeight*cellSize/2, geometry, walls, mask: new Uint8Array(cfg.gridWidth*cfg.gridHeight), info: new Float32Array(cfg.gridWidth*cfg.gridHeight*4), active: 0 };
+    for (let y=0; y<domain.height; y++) for (let x=0; x<domain.width; x++) {
+        const p = cell_world(x,y,domain), index = y*domain.width+x;
+        const distance = walls.length ? Math.min(...walls.map(([nx,ny,d]) => (d - nx*p.x - ny*p.y)/cellSize)) : 1e6;
+        const active = distance >= -1e-6;
+        domain.mask[index] = active ? 1 : 0; domain.active += active ? 1 : 0;
+        domain.info.set([active ? 1 : 0, distance, Math.min(x,y,domain.width-1-x,domain.height-1-y), 0], index*4);
+    }
+    return domain;
+}
+
+export function cell_world(x,y,d) { return { x: d.minX+(x+.5)*d.cellSize, y: d.minY+(y+.5)*d.cellSize }; }
+export function world_cell(p,d) { return { x: Math.round((p.x-d.minX)/d.cellSize-.5), y: Math.round((p.y-d.minY)/d.cellSize-.5) }; }
+export function cell_index(x,y,d) { return x>=0 && y>=0 && x<d.width && y<d.height ? y*d.width+x : -1; }
+export function rotated_sources(cfg) { return cfg.waves_list.map(r => ({ ...r, ...rotate_point(r,cfg.resonatorRotationDegrees) })); }
+export function source_drive(source, step, cfg) { return source.amplitude * Math.sin(TAU*step/cfg.steps*source.frequency*source.phase_multiplier + source.phase_offset); }
+
+export function initial_state(cfg,d=grid_domain(cfg)) {
+    const state = new Float32Array(d.width*d.height*4);
+    for (let i=0; i<d.mask.length; i++) if (d.mask[i]) state[i*4] = cfg.defaultValue;
+    for (const p of cfg.starting_points) {
+        const cell = world_cell(p,d), index = cell_index(cell.x,cell.y,d);
+        if (index >= 0 && d.mask[index]) state[index*4] = p.value;
+    }
+    return state;
+}
+
+export function reflected_sample(state,x,y,self,d,cfg) {
+    let index = cell_index(x,y,d);
+    if (index >= 0 && d.mask[index]) return state[index*4];
+    if (!d.walls.length) return 0;
+    let p = cell_world(x,y,d), gain = 1;
+    for (let bounce=0; bounce<8; bounce++) {
+        let distance = -Infinity, wall = null;
+        for (const w of d.walls) { const delta = w[0]*p.x+w[1]*p.y-w[2]; if (delta>distance) { distance=delta; wall=w; } }
+        if (distance <= 1e-7) break;
+        p = { x:p.x-2*distance*wall[0], y:p.y-2*distance*wall[1] };
+        gain *= Math.min(cfg.reflectionPower/100, 10000);
+    }
+    const cell = world_cell(p,d); index=cell_index(cell.x,cell.y,d);
+    if (index<0) return 0;
+    return (d.mask[index] ? state[index*4] : self) * gain;
+}
+
+export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
+    const next = new Float32Array(state.length), weights=kernel_weights(cfg), sources=rotated_sources(cfg).map(r => ({ ...r, cell: world_cell(r,d), drive: source_drive(r,step+1,cfg) }));
+    for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
+        const i=y*d.width+x, offset=i*4;
+        if (!d.mask[i]) continue;
+        const self=state[offset]; let lap=0, force=0;
+        for(let ky=0;ky<cfg.kernelHeight;ky++) for(let kx=0;kx<cfg.kernelWidth;kx++) {
+            const weight=weights[ky*cfg.kernelWidth+kx]; if (!weight) continue;
+            lap += weight*reflected_sample(state,x+kx-Math.floor(cfg.kernelWidth/2),y+ky-Math.floor(cfg.kernelHeight/2),self,d,cfg);
+        }
+        for(const r of sources) {
+            const center=world_cell(r,d), sourceIndex=cell_index(center.x,center.y,d);
+            if (sourceIndex<0 || !d.mask[sourceIndex]) continue;
+            const dx=x-((r.x-d.minX)/d.cellSize-.5), dy=y-((r.y-d.minY)/d.cellSize-.5), d2=dx*dx+dy*dy;
+            if(cfg.sourceRadius===0) { if(x===r.cell.x && y===r.cell.y) force+=r.drive; }
+            else if(d2<=9*cfg.sourceRadius*cfg.sourceRadius) force+=r.drive*Math.exp(-d2/(2*cfg.sourceRadius*cfg.sourceRadius));
+        }
+        const edgeLoss=.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2, (1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2);
+        const velocity=cfg.cellRule==='Gaussian diffusion' ? 0 : Math.max(-STATE_LIMIT,Math.min(STATE_LIMIT, (state[offset+1]+.8*(cfg.coupling*lap+.12*force))*(1-cfg.damping)*(1-edgeLoss)));
+        const value=cfg.cellRule==='Gaussian diffusion' ? (self+.4*cfg.coupling*lap+.08*force)*(1-edgeLoss) : self+.8*velocity;
+        next[offset]=Math.max(-STATE_LIMIT,Math.min(STATE_LIMIT,value)); next[offset+1]=velocity;
+    }
+    return next;
+}
+
+export function encode_snapshot(state,width,height) {
+    const bytes = new Uint8Array(width*height*8), view = new DataView(bytes.buffer);
+    for(let i=0;i<width*height;i++) { view.setFloat32(i*8,state[i*4],true); view.setFloat32(i*8+4,state[i*4+1],true); }
+    let binary=''; for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return { width,height,data:btoa(binary) };
+}
+
+export function decode_snapshot(snapshot) {
+    const binary=atob(snapshot.data), bytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));
+    if(bytes.length!==snapshot.width*snapshot.height*8) throw new Error('Truncated simulation snapshot.');
+    const view=new DataView(bytes.buffer), state=new Float32Array(snapshot.width*snapshot.height*4);
+    for(let i=0;i<snapshot.width*snapshot.height;i++) {
+        const u=view.getFloat32(i*8,true), v=view.getFloat32(i*8+4,true);
+        if(!Number.isFinite(u)||!Number.isFinite(v)||Math.abs(u)>STATE_LIMIT||Math.abs(v)>STATE_LIMIT) throw new Error('Invalid cell value in snapshot.');
+        state[i*4]=u; state[i*4+1]=v;
+    }
+    return state;
+}

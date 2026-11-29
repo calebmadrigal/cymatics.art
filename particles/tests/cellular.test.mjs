@@ -1,0 +1,85 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { default_config, validate_config, validate_source, preset_kernel, resize_kernel, kernel_weights, grid_domain, initial_state, step_cpu, reflected_sample, source_drive, circle_points, encode_snapshot, decode_snapshot, world_cell, cell_index, TAU } from '../src/js/cellular.js';
+import { add_png_config, read_png_config } from '../src/js/png.js';
+import { video_plan } from '../src/js/video.js';
+const near=(a,b,t=1e-5)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
+const config=(patch={})=>validate_config({...default_config(),gridWidth:32,gridHeight:32,...patch});
+test('defaults preserve separate app identity, sine source schema and zero starting state',()=>{
+    const cfg=config(); assert.equal(cfg.app,'Cymatics.art/Particles'); assert.equal(cfg.playing,true); assert.equal(cfg.reflectionPower,100); assert.equal(cfg.defaultValue,0); assert.equal(cfg.cellRule,'Circular ripples');
+    assert.equal(cfg.waves_list.length,2); assert.ok(cfg.waves_list.every(r=>r.waveform==='sine'));
+    assert.ok(initial_state(cfg).every(v=>v===0)); assert.deepEqual(validate_config(JSON.parse(JSON.stringify(cfg))),cfg);
+    assert.throws(()=>validate_config({...cfg,app:'Cymatics.art'}));
+});
+test('phase multipliers, frequency and offsets control the sine force independently of cell values',()=>{
+    const cfg=config({steps:60}), r=validate_source({x:0,y:0,amplitude:2,frequency:1,phase_multiplier:1,phase_offset:0});
+    near(source_drive(r,15,cfg),2); near(source_drive({...r,phase_multiplier:-1},15,cfg),-2); near(source_drive({...r,phase_multiplier:0,phase_offset:TAU/4},99,cfg),2);
+    near(source_drive({...r,frequency:2},7.5,cfg),2);
+});
+test('a source adds acceleration to existing displacement rather than replacing it',()=>{
+    const cfg=config({boundary:'None',waves_list:[{x:0,y:0,amplitude:1,frequency:0,phase_multiplier:1,phase_offset:TAU/4}],sourceRadius:0,defaultValue:3,coupling:0,damping:0});
+    const d=grid_domain(cfg), state=initial_state(cfg,d), p=world_cell({x:0,y:0},d),i=cell_index(p.x,p.y,d);
+    const next=step_cpu(state,0,cfg,d); near(next[i*4+1],.8*.12); near(next[i*4],3+.8*.8*.12);
+});
+test('all positive-weight wave presets balance the center and preserve a uniform interior',()=>{
+    for(const rule of ['Circular ripples','Soft Gaussian waves','Cardinal waves','Diagonal waves','Horizontal waves','Vertical waves','Gaussian diffusion']) {
+        const cfg=config({cellRule:rule,boundary:'None',waves_list:[],defaultValue:2}),d=grid_domain(cfg),weights=kernel_weights(cfg);
+        near(weights.reduce((a,b)=>a+b,0),0); const next=step_cpu(initial_state(cfg,d),0,cfg,d); near(next[(16*32+16)*4],2);
+    }
+});
+test('the radial kernel and point impulse preserve quarter-turn symmetry',()=>{
+    const cfg=config({boundary:'None',waves_list:[],starting_points:[{x:.2,y:.2,value:1}]}),d=grid_domain(cfg);
+    let state=initial_state(cfg,d); const center=world_cell(cfg.starting_points[0],d);
+    for(let step=0;step<8;step++)state=step_cpu(state,step,cfg,d);
+    for(let n=1;n<5;n++)near(state[((center.y+n)*32+center.x)*4],state[(center.y*32+center.x+n)*4]);
+});
+test('kernel width and height resize independently, including even rectangular shapes',()=>{
+    const old=[1,2,3,4,5,6,7,8,9],resized=resize_kernel(old,3,3,4,2); assert.equal(resized.length,8); assert.equal(resized[1*4+2],5);
+    const cfg=config({cellRule:'Custom',kernelWidth:9,kernelHeight:3,custom_kernel:preset_kernel('Horizontal waves',9,3)});
+    assert.equal(kernel_weights(cfg).length,27); assert.equal(initial_state(cfg).length,32*32*4);
+    assert.throws(()=>validate_config({...cfg,custom_kernel:[1]}));
+});
+test('Custom center weights participate in the update',()=>{
+    const cfg=config({boundary:'None',waves_list:[],defaultValue:1,cellRule:'Custom',kernelWidth:1,kernelHeight:1,custom_kernel:[-1],damping:0}),d=grid_domain(cfg);
+    const next=step_cpu(initial_state(cfg,d),0,cfg,d); near(next[(16*32+16)*4],.36);
+});
+test('all boundaries mask the grid, keeping physical cell scales equal for rectangular domains',()=>{
+    for(const boundary of ['None','Circle','Binary Split','Triangle','Square','Rectangle','Pentagon','Hexagon','Septagon','Octagon','9-sides','10-sides','11-sides','12-sides','Custom']) {
+        const cfg=config({boundary,gridWidth:48,gridHeight:32,boundaryWidth:8,boundaryHeight:3,boundaryRotationDegrees:23}),d=grid_domain(cfg);
+        assert.ok(d.active>0); if(boundary!=='None')assert.ok(d.active<48*32);
+        near(d.info.length,48*32*4); assert.ok(Number.isFinite(d.cellSize));
+    }
+});
+test('wall samples reflect with controllable zero, partial, full and amplified power',()=>{
+    const cfg=config({boundary:'Binary Split',defaultValue:1,waves_list:[]}),d=grid_domain(cfg),state=initial_state(cfg,d);
+    let x=16; while(d.mask[16*32+x]) x++;
+    for(const power of [0,50,100,200,500])near(reflected_sample(state,x,16,1,d,{...cfg,reflectionPower:power}),power/100);
+});
+test('starting points and circle generators preserve signed values and ignore inactive cells',()=>{
+    const points=circle_points(8,2,-.75); assert.equal(points.length,8); near(points[0].x,2); near(points[2].y,2); assert.ok(points.every(p=>p.value===-.75));
+    const cfg=config({boundary:'Circle',waves_list:[],defaultValue:.5,starting_points:[{x:0,y:0,value:-3},{x:1000,y:1000,value:9}]}),d=grid_domain(cfg),state=initial_state(cfg,d),p=world_cell({x:0,y:0},d);
+    near(state[(p.y*32+p.x)*4],-3); assert.equal(state.filter(v=>v===9).length,0); assert.equal(state[0],0);
+});
+test('snapshot and PNG round trips retain displacement, velocity and step exactly',async()=>{
+    const cfg=config({step:7}),d=grid_domain(cfg); let state=initial_state(cfg,d);
+    for(let step=0;step<7;step++)state=step_cpu(state,step,cfg,d);
+    const snapshot=encode_snapshot(state,32,32); assert.deepEqual(decode_snapshot(snapshot),state);
+    const saved={...cfg,snapshot}; assert.deepEqual(validate_config(saved),saved);
+    const png=new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==','base64')],{type:'image/png'});
+    assert.deepEqual(validate_config(await read_png_config(await add_png_config(png,saved))),saved);
+    const bad=new Float32Array(state); bad[0]=NaN; assert.throws(()=>validate_config({...cfg,snapshot:encode_snapshot(bad,32,32)}));
+    assert.throws(()=>validate_config({...cfg,snapshot:{...snapshot,data:snapshot.data.slice(4)}}));
+});
+test('invalid geometry, rules, source values, state and grid dimensions cannot reach the GPU',()=>{
+    const cfg=config();
+    for(const patch of [{gridWidth:0},{gridHeight:513},{kernelWidth:2.5},{reflectionPower:-1},{reflectionPower:Infinity},{starting_points:[{x:0,y:0,value:NaN}]},{waves_list:[{...cfg.waves_list[0],x:'2'}]},{speed:0},{steps:0},{damping:-1},{step:-1}])assert.throws(()=>validate_config({...cfg,...patch}));
+    assert.equal(config({reflectionPower:250000}).reflectionPower,250000); assert.equal(config({waves_list:[]}).waves_list.length,0);
+});
+test('finite guards bound growing custom rules and reflection gain',()=>{
+    const cfg=config({cellRule:'Custom',kernelWidth:1,kernelHeight:1,custom_kernel:[1000],defaultValue:10000,damping:0,reflectionPower:200}),d=grid_domain(cfg);
+    const next=step_cpu(initial_state(cfg,d),0,cfg,d); assert.ok(next.every(v=>Number.isFinite(v)&&Math.abs(v)<=10000));
+});
+test('video frame count sets exact duration independently of live speed or phase count',()=>{
+    for(const speed of [1,30,120]) {const plan=video_plan(config({speed}),{width:320,height:240,fps:24,frames:72});assert.equal(plan.totalFrames,72);assert.equal(plan.duration,3);}
+    for(const patch of [{frames:0},{frames:1.5},{fps:61},{frames:18001},{frames:600,fps:1},{width:321}])assert.throws(()=>video_plan(config(),{width:320,height:240,fps:30,frames:60,...patch}));
+});
