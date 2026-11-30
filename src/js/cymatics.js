@@ -1,13 +1,14 @@
 // Digital Cymatics: radial waves and specular image-source reflections.
 // Coordinates are in graph units; frequency is cycles/unit and phase is radians.
-export const TAU = 2 * Math.PI;
+import { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world } from './geometry.js';
+export { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './geometry.js';
 export const MAX_RESONATORS = 32;
 export const MAX_SIDES = 128;
 export const MAX_POLYGON_REFLECTIONS = 8;
 export const MAX_SPLIT_REFLECTIONS = 256;
 export const MAX_TOTAL_PATHS = 8192;
 export const WAVEFORMS = ['sinc', 'sine', 'square', 'sawtooth', 'triangle'];
-export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
+export const BOUNDARIES = ['None', 'Circle', 'Ellipse', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
 
 export function uniformly_distributed_points(numPoints, distance, rotateRadians = 0) {
     if (numPoints === 1) return [{ x: 0, y: 0 }];
@@ -91,8 +92,8 @@ export function validate_config(input) {
     number(cfg.frequency, 'Frequency', 0, 10000);
     number(cfg.phase_multiplier, 'Phase multiplier', -1000, 1000);
     number(cfg.radius, 'Radius', 0.001, 10000);
-    number(cfg.boundaryWidth, 'Rectangle width', 0.001, 10000);
-    number(cfg.boundaryHeight, 'Rectangle height', 0.001, 10000);
+    number(cfg.boundaryWidth, 'Boundary width', 0.001, 10000);
+    number(cfg.boundaryHeight, 'Boundary height', 0.001, 10000);
     number(cfg.sides, 'Sides', 3, MAX_SIDES, true);
     number(cfg.maxReflections, 'Maximum reflections', 0, reflection_limit(cfg), true);
     number(cfg.phase, 'Phase', 0, TAU);
@@ -115,42 +116,18 @@ export function validate_config(input) {
     }
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     if (typeof cfg.colorMap !== 'string') throw new Error('Invalid color map.');
-    if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length < 1 || cfg.waves_list.length > MAX_RESONATORS) throw new Error(`Use 1–${MAX_RESONATORS} resonators.`);
+    if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length > MAX_RESONATORS) throw new Error(`Use at most ${MAX_RESONATORS} wave sources.`);
     cfg.waves_list = cfg.waves_list.map(validate_resonator);
     // The list is authoritative, including in Basic mode, until a Basic control changes.
     return cfg;
 }
 
 // Rotate around the origin without changing the source JSON coordinates.
-export function rotate_point(point, degrees) {
-    const angle = degrees * Math.PI / 180, c = Math.cos(angle), s = Math.sin(angle);
-    return { x: point.x * c - point.y * s, y: point.x * s + point.y * c };
-}
 
 export function rotated_resonators(cfg) {
     return cfg.waves_list.map(r => ({ ...r, ...rotate_point(r, cfg.resonatorRotationDegrees ?? 0) }));
 }
 
-export function boundary_geometry(cfg) {
-    if (cfg.boundary === 'None') return { kind: 0, vertices: [], edges: [] };
-    if (cfg.boundary === 'Binary Split') {
-        // Rotate both the wall segments and the clipping normal.
-        return { kind: 2, vertices: [], normal: rotate_point({ x: 1, y: 0 }, cfg.boundaryRotationDegrees ?? 0), edges: [
-            [{ x: -cfg.radius, y: -cfg.radius }, { x: -cfg.radius, y: cfg.radius }],
-            [{ x: cfg.radius, y: cfg.radius }, { x: cfg.radius, y: -cfg.radius }]
-        ].map(edge => edge.map(p => rotate_point(p, cfg.boundaryRotationDegrees ?? 0))) };
-    }
-    if (cfg.boundary === 'Rectangle') {
-        const w = cfg.boundaryWidth / 2, h = cfg.boundaryHeight / 2;
-        const vertices = [{ x: -w, y: -h }, { x: w, y: -h }, { x: w, y: h }, { x: -w, y: h }].map(p => rotate_point(p, cfg.boundaryRotationDegrees));
-        return { kind: 1, vertices, edges: vertices.map((p, i) => [p, vertices[(i + 1) % 4]]) };
-    }
-    const namedSides = { Triangle: 3, Square: 4, Pentagon: 5, Hexagon: 6, Septagon: 7, Octagon: 8, '9-sides': 9, '10-sides': 10, '11-sides': 11, '12-sides': 12 };
-    const n = cfg.boundary === 'Circle' ? 64 : cfg.boundary === 'Custom' ? cfg.sides : namedSides[cfg.boundary];
-    const angle = (n === 4 ? Math.PI / 4 : Math.PI / 2) + (cfg.boundaryRotationDegrees ?? 0) * Math.PI / 180;
-    const vertices = Array.from({ length: n }, (_, i) => ({ x: cfg.radius * Math.cos(TAU * i / n + angle), y: cfg.radius * Math.sin(TAU * i / n + angle) }));
-    return { kind: 1, vertices, edges: vertices.map((v, i) => [v, vertices[(i + 1) % n]]) };
-}
 
 export function reflect_point(point, edge) {
     const [a, b] = edge;
@@ -159,11 +136,6 @@ export function reflect_point(point, edge) {
     return { x: 2 * (a.x + t * dx) - point.x, y: 2 * (a.y + t * dy) - point.y };
 }
 
-export function inside_boundary(p, geometry, radius) {
-    if (geometry.kind === 0) return true;
-    if (geometry.kind === 2) return Math.abs(p.x * geometry.normal.x + p.y * geometry.normal.y) <= radius;
-    return geometry.edges.every(([a, b]) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= -1e-7);
-}
 
 export function reflection_limit(cfg) {
     return cfg.boundary === 'Binary Split' ? MAX_SPLIT_REFLECTIONS : MAX_POLYGON_REFLECTIONS;
@@ -174,12 +146,12 @@ export function reflection_plan(cfg, geometry = boundary_geometry(cfg)) {
     number(requestedDepth, 'Maximum reflections', 0, reflection_limit(cfg), true);
     const resonators = cfg.waves_list.length, walls = geometry.edges.length;
     let effectiveDepth = 0, pathCount = resonators, nextOrder = resonators * walls;
-    for (let depth = 1; walls && depth <= requestedDepth; depth++) {
+    for (let depth = 1; resonators && walls && depth <= requestedDepth; depth++) {
         if (pathCount + nextOrder > MAX_TOTAL_PATHS) break;
         pathCount += nextOrder; effectiveDepth = depth;
         nextOrder *= walls - 1;
     }
-    return { requestedDepth, effectiveDepth, pathCount, pathBudget: MAX_TOTAL_PATHS, limited: walls > 0 && effectiveDepth < requestedDepth };
+    return { requestedDepth, effectiveDepth, pathCount, pathBudget: MAX_TOTAL_PATHS, limited: resonators > 0 && walls > 0 && effectiveDepth < requestedDepth };
 }
 
 export function build_sources(cfg) {
@@ -268,12 +240,6 @@ export function phase_at_step(step, steps) {
     return ((step % steps + steps) % steps) * TAU / steps;
 }
 
-export function screen_to_world(x, y, width, height, cfg) {
-    const px = (x - width / 2) * cfg.yHeight / height;
-    const py = (height / 2 - y) * cfg.yHeight / height;
-    const angle = cfg.rotationDegrees * Math.PI / 180;
-    return { x: cfg.xCenter + px * Math.cos(angle) - py * Math.sin(angle), y: cfg.yCenter + px * Math.sin(angle) + py * Math.cos(angle) };
-}
 
 export function sample_range(scene, cfg, width, height) {
     let min = Infinity, max = 0;
@@ -289,46 +255,3 @@ export function sample_range(scene, cfg, width, height) {
 }
 
 // Bounds in camera-oriented graph coordinates. Infinite boundaries have no crop.
-export function boundary_view_bounds(cfg, geometry = boundary_geometry(cfg)) {
-    if (geometry.kind !== 1) return null;
-    const vertices = geometry.vertices.map(p => rotate_point(p, -cfg.rotationDegrees));
-    const minX = Math.min(...vertices.map(p => p.x)), maxX = Math.max(...vertices.map(p => p.x));
-    const minY = Math.min(...vertices.map(p => p.y)), maxY = Math.max(...vertices.map(p => p.y));
-    return { minX, maxX, minY, maxY, width: maxX - minX, height: maxY - minY };
-}
-
-export function boundary_fully_visible(cfg, width, height, bounds = boundary_view_bounds(cfg)) {
-    if (!bounds || width <= 0 || height <= 0) return false;
-    const center = rotate_point({ x: cfg.xCenter, y: cfg.yCenter }, -cfg.rotationDegrees);
-    const halfHeight = cfg.yHeight / 2, halfWidth = halfHeight * width / height;
-    const epsilon = 1e-8;
-    return bounds.minX >= center.x - halfWidth - epsilon && bounds.maxX <= center.x + halfWidth + epsilon &&
-        bounds.minY >= center.y - halfHeight - epsilon && bounds.maxY <= center.y + halfHeight + epsilon;
-}
-
-export function crop_view_config(cfg, bounds, width, height, margin = 0) {
-    number(margin, 'Crop margin', 0, 2047, true);
-    const innerWidth = width - 2 * margin, innerHeight = height - 2 * margin;
-    if (innerWidth <= 0 || innerHeight <= 0) throw new Error('Margin must leave room for the boundary inside the output width and height.');
-    const center = rotate_point({ x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 }, cfg.rotationDegrees);
-    // Fit within the inner rectangle; the remaining output pixels are background margin.
-    return { ...cfg, xCenter: center.x, yCenter: center.y, yHeight: height * Math.max(bounds.height / innerHeight, bounds.width / innerWidth) };
-}
-
-export function linked_dimensions(value, aspect, changed = 'width', margin = 0) {
-    number(margin, 'Crop margin', 0, 2047, true);
-    const padding = 2 * margin, inner = value - padding;
-    if (inner <= 0) throw new Error('Margin must leave room for the boundary inside the output width and height.');
-    const width = changed === 'width' ? inner : inner * aspect;
-    const height = changed === 'height' ? inner : inner / aspect;
-    const capacity = 12000000 - padding * padding;
-    if ((padding + 2) ** 2 > 12000000) throw new Error('This margin is too large for the 12 megapixel export limit.');
-    // Scale the boundary to fit export limits while keeping the pixel margin fixed.
-    const areaFactor = 2 * capacity / (padding * (width + height) + Math.sqrt(padding * padding * (width + height) ** 2 + 4 * width * height * capacity));
-    const factor = Math.min(1, (4096 - padding) / width, (4096 - padding) / height, areaFactor);
-    const size = { width: Math.max(padding + 1, Math.round(width * factor + padding)), height: Math.max(padding + 1, Math.round(height * factor + padding)) };
-    while (size.width * size.height > 12000000) {
-        if (size.width >= size.height) size.width--; else size.height--;
-    }
-    return size;
-}

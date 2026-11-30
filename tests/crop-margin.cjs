@@ -66,7 +66,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.deepEqual(image.margins, [margin, margin, margin, margin]);
         assert.equal(image.center, 255);
         assert.ok(image.border.every(alpha => alpha === (margin ? 0 : 255)));
-        const metadata = await read_png_config(new Blob([bytes]));
+        const metadata = (await read_png_config(new Blob([bytes]))).continuous;
         assert.equal(metadata.boundary, 'Rectangle'); assert.ok(Math.abs(metadata.yHeight - 2 * height / (height - 2 * margin)) < 1e-8);
         console.log(`PASS PNG: ${width}×${height}, ${margin}px transparent margin on each side and embedded settings`);
     }

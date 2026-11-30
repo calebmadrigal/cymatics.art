@@ -79,12 +79,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await page.locator('#maxReflections').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(output, 'reflection-budget.png') });
         await page.locator('#showShareButton').click();
         const shared = JSON.parse(new URL(await page.locator('#shareURL').inputValue()).searchParams.get('config'));
-        assert.equal(shared.maxReflections, 8); await page.locator('#shareModal .close-modal').click();
+        assert.equal(shared.continuous.maxReflections, 8); await page.locator('#shareModal .close-modal').click();
 
         await page.locator('#showSaveButton').click(); await page.locator('#saveWidth').fill('80'); await page.locator('#saveHeight').fill('60');
         const pngPending = page.waitForEvent('download'); await page.locator('#saveImageButton').click(); const png = await pngPending;
         const pngPath = path.join(output, 'depth.png'); await png.saveAs(pngPath);
-        assert.equal((await read_png_config(new Blob([await fs.readFile(pngPath)]))).maxReflections, 8);
+        assert.equal((await read_png_config(new Blob([await fs.readFile(pngPath)]))).continuous.maxReflections, 8);
         await page.locator('#maxReflections').fill('0'); await page.locator('#maxReflections').press('Tab');
         await page.locator('#showOpenButton').click(); await page.locator('#openFileInput').setInputFiles(pngPath);
         await page.waitForFunction(() => !document.getElementById('openModal').open); assert.equal(await page.locator('#maxReflections').inputValue(), '8');

@@ -15,7 +15,11 @@ export function supported_video_formats(Recorder = globalThis.MediaRecorder) {
     return VIDEO_FORMATS.filter(format => { try { return Recorder.isTypeSupported(format.mimeType); } catch { return false; } });
 }
 
-export function video_plan(cfg, { width, height, fps, cycles }) {
+export function video_plan(cfg, options) {
+    return cfg.mode === 'particles' || cfg.app === 'Cymatics.art/Particles' ? particle_plan(cfg, options) : continuous_plan(cfg, options);
+}
+
+function continuous_plan(cfg, { width, height, fps, cycles }) {
     if (![width, height].every(v => Number.isInteger(v) && v >= 2 && v <= 4096 && v % 2 === 0) || width * height > 12000000) {
         throw new Error('Video width and height must be even numbers from 2 to 4096, up to 12 megapixels.');
     }
@@ -25,6 +29,17 @@ export function video_plan(cfg, { width, height, fps, cycles }) {
     const totalFrames = framesPerCycle * cycles, duration = totalFrames / fps;
     if (duration > 300) throw new Error('Choose fewer cycles or a faster phase speed. Video exports are limited to five minutes.');
     return { width, height, fps, cycles, framesPerCycle, totalFrames, duration };
+}
+
+function particle_plan(cfg, { width, height, fps, frames, startFrame = 1 }) {
+    if (![width,height].every(v=>Number.isInteger(v)&&v>=2&&v<=4096&&v%2===0)||width*height>12000000) throw new Error('Video dimensions must be even numbers from 2 to 4096, up to 12 megapixels.');
+    if (!Number.isInteger(fps)||fps<1||fps>60) throw new Error('Choose an integer FPS from 1 to 60.');
+    if (!Number.isInteger(frames)||frames<1||frames>18000) throw new Error('Choose an integer frame count from 1 to 18000.');
+    if (!Number.isInteger(startFrame)||startFrame<1||startFrame>1e9) throw new Error('Starting frame must be a positive integer up to 1,000,000,000.');
+    const startStep=startFrame-1;
+    if(startStep+frames-1>1e9) throw new Error('The requested video would exceed the simulation step limit.');
+    if (frames/fps>300) throw new Error('Video exports are limited to five minutes. Choose fewer frames or a higher FPS.');
+    return {width,height,fps,totalFrames:frames,startFrame,startStep,duration:frames/fps,framesPerCycle:fps*2};
 }
 
 export function video_phase(cfg, frame, framesPerCycle) {

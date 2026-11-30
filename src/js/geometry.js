@@ -26,6 +26,12 @@ export function boundary_geometry(cfg) {
         const vertices = [{ x: -w, y: -h }, { x: w, y: -h }, { x: w, y: h }, { x: -w, y: h }].map(p => rotate_point(p, cfg.boundaryRotationDegrees));
         return { kind: 1, vertices, edges: vertices.map((p, i) => [p, vertices[(i + 1) % 4]]) };
     }
+    if (cfg.boundary === 'Ellipse') {
+        // Use the same 64-facet reflection model as Circle, with independent axes.
+        const count = 64, w = cfg.boundaryWidth / 2, h = cfg.boundaryHeight / 2;
+        const vertices = Array.from({ length: count }, (_, i) => rotate_point({ x: w * Math.cos(TAU * i / count), y: h * Math.sin(TAU * i / count) }, cfg.boundaryRotationDegrees ?? 0));
+        return { kind: 1, vertices, edges: vertices.map((p, i) => [p, vertices[(i + 1) % count]]) };
+    }
     if (cfg.boundary === 'Pentagram' || cfg.boundary === 'Hexagram') {
         const points = cfg.boundary === 'Pentagram' ? 5 : 6;
         const inner = Math.cos(TAU/points) / Math.cos(Math.PI/points);

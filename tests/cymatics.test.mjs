@@ -57,7 +57,7 @@ test('invalid finite-wall paths are rejected; two-bounce paths are ordered', () 
 
 test('all boundaries clip the field and custom sides are respected', () => {
     const cfg = { ...default_config(), boundaryRotationDegrees: 0 };
-    for (const boundary of ['Circle', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom', 'Binary Split']) {
+    for (const boundary of ['Circle', 'Ellipse', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Hexagon', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom', 'Binary Split']) {
         const g = boundary_geometry({ ...cfg, boundary, sides: 17 });
         assert.ok(inside_boundary({ x: 0, y: 0 }, g, cfg.radius));
         assert.equal(inside_boundary({ x: 100, y: 0 }, g, cfg.radius), false);
@@ -99,7 +99,7 @@ test('camera center and rotation agree with graph coordinates', () => {
 test('settings round trip and invalid imported inputs cannot reach rendering', () => {
     const cfg = default_config(); cfg.advanced = true; cfg.waves_list[0].x = .789;
     assert.deepEqual(validate_config(JSON.parse(JSON.stringify(cfg))),cfg);
-    for (const patch of [{ radius: 0 }, { sides: 3.5 }, { steps: 0 }, { phase: TAU + .1 }, { speed: Infinity }, { numResonators: 100 }, { waves_list: [] }, { minOverride: 2, maxOverride: 1 }, { colorStart: -2 }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
+    for (const patch of [{ radius: 0 }, { sides: 3.5 }, { steps: 0 }, { phase: TAU + .1 }, { speed: Infinity }, { numResonators: 100 }, { minOverride: 2, maxOverride: 1 }, { colorStart: -2 }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
     assert.throws(()=>validate_resonator({ ...cfg.waves_list[0], x: '2' }));
 });
 
@@ -114,14 +114,14 @@ test('legacy source lists migrate without losing coordinates or wave settings', 
     assert.equal(Object.hasOwn(default_config(), 'resonators_list'), false);
     const png = new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' });
     assert.deepEqual(validate_config(await read_png_config(await add_png_config(png, legacy))), cfg);
-    assert.throws(() => validate_config({ ...legacy, resonators_list: [] }));
+    assert.deepEqual(validate_config({ ...legacy, resonators_list: [] }).waves_list, []);
     assert.throws(() => validate_config({ ...legacy, resonators_list: [{ ...waves_list[0], x: '1.2' }] }));
 });
 
 test('waves_list takes precedence when imported settings contain both names', () => {
     const cfg = default_config();
     assert.deepEqual(validate_config({ ...cfg, resonators_list: [] }), cfg);
-    assert.throws(() => validate_config({ ...cfg, waves_list: [], resonators_list: cfg.waves_list }));
+    assert.deepEqual(validate_config({ ...cfg, waves_list: [], resonators_list: cfg.waves_list }).waves_list, []);
     assert.throws(() => validate_config({ ...cfg, waves_list: null, resonators_list: cfg.waves_list }));
 });
 

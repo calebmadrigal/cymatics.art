@@ -1,5 +1,5 @@
 // GLSL field renderer. Source records live in a floating-point texture so that
-// Basic/Advanced changes do not require recompiling fragment shaders.
+// source-list changes do not require recompiling fragment shaders.
 import { getMatplotlibColormap } from './ga_color.js';
 import { WAVEFORMS, sample_range, MAX_POLYGON_REFLECTIONS, MAX_TOTAL_PATHS } from './cymatics.js';
 
@@ -8,8 +8,10 @@ const SOURCE_ROWS = 256;
 
 // Tile records so the 8,192-path budget fits even small WebGL 2 texture limits.
 export function source_texture_data(scene) {
-    if (!scene.sources.length || scene.sources.length > MAX_TOTAL_PATHS) throw new Error('Reflection scene exceeds the total path budget.');
-    const height = Math.min(SOURCE_ROWS, scene.sources.length), width = SOURCE_TEXELS * Math.ceil(scene.sources.length / height);
+    if (scene.sources.length > MAX_TOTAL_PATHS) throw new Error('Reflection scene exceeds the total path budget.');
+    // WebGL requires a nonempty texture even when no sources are sampled.
+    const count = Math.max(1, scene.sources.length);
+    const height = Math.min(SOURCE_ROWS, count), width = SOURCE_TEXELS * Math.ceil(count / height);
     const records = new Float32Array(width * height * 4);
     scene.sources.forEach((source, i) => {
         const offset = ((i % height) * width + Math.floor(i / height) * SOURCE_TEXELS) * 4;

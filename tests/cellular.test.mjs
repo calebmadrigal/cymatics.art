@@ -45,7 +45,7 @@ test('Custom center weights participate in the update',()=>{
     const next=step_cpu(initial_state(cfg,d),0,cfg,d); near(next[(16*32+16)*4],.36);
 });
 test('all boundaries mask the grid, keeping physical cell scales equal for rectangular domains',()=>{
-    for(const boundary of ['None','Circle','Binary Split','Triangle','Square','Rectangle','Pentagon','Pentagram','Hexagon','Hexagram','Septagon','Octagon','9-sides','10-sides','11-sides','12-sides','Custom']) {
+    for(const boundary of ['None','Circle','Ellipse','Binary Split','Triangle','Square','Rectangle','Pentagon','Pentagram','Hexagon','Hexagram','Septagon','Octagon','9-sides','10-sides','11-sides','12-sides','Custom']) {
         const cfg=config({boundary,gridWidth:48,gridHeight:32,boundaryWidth:8,boundaryHeight:3,boundaryRotationDegrees:23}),d=grid_domain(cfg);
         assert.ok(d.active>0); if(boundary!=='None')assert.ok(d.active<48*32);
         near(d.info.length,48*32*4); assert.ok(Number.isFinite(d.cellSize));

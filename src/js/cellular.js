@@ -5,7 +5,7 @@ export { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world,
 export const MAX_SOURCES = 32;
 export const MAX_POINTS = 4096;
 export const STATE_LIMIT = 10000;
-export const BOUNDARIES = ['None', 'Circle', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Pentagram', 'Hexagon', 'Hexagram', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
+export const BOUNDARIES = ['None', 'Circle', 'Ellipse', 'Binary Split', 'Triangle', 'Square', 'Rectangle', 'Pentagon', 'Pentagram', 'Hexagon', 'Hexagram', 'Septagon', 'Octagon', '9-sides', '10-sides', '11-sides', '12-sides', 'Custom'];
 export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal waves', 'Diagonal waves', 'Horizontal waves', 'Vertical waves', 'Gaussian diffusion', 'Mexican hat waves', 'Custom'];
 
 export function default_config() {

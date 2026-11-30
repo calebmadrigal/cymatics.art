@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Digital cymatics with resonating waves, reflecting boundaries, and beautiful color maps. A self-contained offline web app.">
+    <meta name="description" content="Continuous wave interference and cellular particle simulations with reflecting boundaries. A self-contained wave art playground.">
     <meta name="theme-color" content="#1f2937">
     <title>Cymatics.art</title>
     <!-- Generated favicons -->
@@ -59,6 +59,23 @@
         .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0; font-size: 14px; font-weight: 500; }
         .row { display: flex; align-items: center; gap: 10px; }
         .row > .field { flex: 1; min-width: 0; }
+        #startingPointsList { display: block; min-height: 140px; background: #f9fafb; padding: 6px; font: 13px ui-monospace, monospace; background-image: none; }
+        #startingPointsList option { padding: 7px 4px; }
+        .cell-shape-control { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-weight: 400; }
+        #kernelModal { width: min(940px, calc(100vw - 40px)); }
+        .kernel-scroll { overflow: auto; max-height: 60vh; padding: 4px 4px 8px; }
+        #kernelGrid.hexagonal { display: flex; flex-direction: column; gap: 0; }
+        .hex-kernel-row { display: flex; justify-content: center; gap: 6px; }
+        .hex-kernel-row + .hex-kernel-row { margin-top: -17px; }
+        .hex-kernel-cell { position: relative; width: 76px; height: 88px; flex: none; background: #bfc5cf; clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+        .hex-kernel-cell.kernel-center { background: #df33e0; }
+        .hex-kernel-cell:focus-within { background: #3b82f6; }
+        .hex-kernel-inner { position: absolute; inset: 2px; display: flex; align-items: center; justify-content: center; background: #f9fafb; clip-path: polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%); }
+        #kernelGrid.hexagonal input { width: 64px; padding: 4px; font-size: 12px; min-height: 32px; }
+        #kernelGrid.hexagonal input.kernel-center { outline: none; }
+        #kernelGrid { display: grid; gap: 5px; width: max-content; margin-inline: auto; }
+        #kernelGrid input { width: 70px; min-height: 36px; padding: 5px; margin: 0; font: 13px ui-monospace, monospace; }
+        #kernelGrid input.kernel-center { outline: 2px solid #df33e0; outline-offset: 1px; }
         .radio-row { display: flex; gap: 20px; font-size: 14px; }
         .radio-row label { display: flex; align-items: center; gap: 6px; }
         input[type=radio] { accent-color: #1f2937; }
@@ -176,40 +193,74 @@
     </header>
     <aside id="controlPanel" aria-label="Cymatics controls">
         <div class="panel-top"><button id="hideControlPanelButton" title="Hide controls" aria-label="Hide controls" aria-controls="controlPanel" aria-expanded="true"><svg class="sidebar-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <div class="mode"><span id="modeLabel">Basic</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Advanced mode"><span></span></button></div>
+            <div class="mode"><span id="modeLabel">Continuous</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Particle mode"><span></span></button></div>
         </div>
         <div class="sidebar-content">
-            <section id="phaseControls" aria-labelledby="phaseHeading"><h2 id="phaseHeading">Phase</h2>
+            <section data-mode="continuous" id="phaseControls" aria-labelledby="phaseHeading"><h2 id="phaseHeading">Phase</h2>
                 <div class="radio-row"><label><input type="radio" name="phaseMode" value="fixed"> Fixed</label><label><input type="radio" name="phaseMode" value="animated" checked> Animated</label></div>
                 <div id="fixedPhase" hidden><label class="field">Phase (radians)<input id="phase" data-config="phase" type="number" step="any" value="" min="0" max="6.283185307179586" ></label></div>
-                <div id="animatedPhase"><label class="field">Steps<input id="steps" data-config="steps" type="number" step="1" value="" min="1" max="10000" ></label><label class="field">Speed (steps / second)<input id="speed" data-config="speed" type="number" step="any" value="" min="0.1" max="120" ></label><p class="hint">Speed is steps per second. <output id="currentPhase"></output></p></div>
+                <div id="animatedPhase"></div>
             </section>
             <section aria-labelledby="waveSourcesHeading"><h2 id="waveSourcesHeading">Wave Sources</h2>
-                <canvas id="resonatorCanvas" width="480" height="340" aria-label="Resonator positions and boundary"></canvas>
-                <p class="hint" id="resonatorCaption">Resonator positions · centered at (0, 0)</p>
-                <div id="basicResonators"><label class="field">Number of resonators<input id="numResonators" data-config="numResonators" type="number" step="1" value="" min="1" max="32" ></label><label class="field">Distance from Center<input id="distance" data-config="distance" type="number" step="any" value="" min="0" max="10000" ></label><label class="field">Amplitude<input id="amplitude" data-config="amplitude" type="number" step="any" value="" min="-10000" max="10000" ></label><label class="field">Frequency<input id="frequency" data-config="frequency" type="number" step="any" value="" min="0" max="10000" ></label><label class="field">Phase Multiplier<input id="phase_multiplier" data-config="phase_multiplier" type="number" step="any" value="" min="-1000" max="1000" ></label></div>
-                <div id="advancedResonators" hidden>
-                    <label class="field" for="resonatorsList">Resonators list</label>
-                    <select id="resonatorsList" size="5" aria-label="Resonators list"></select>
-                    <div class="button-row"><button id="addResonatorButton">Add</button><button id="editResonatorButton">Edit</button><button id="removeResonatorButton">Remove</button></div>
-                    <p class="hint">Select a resonator to edit its position and wave.</p>
+                <canvas id="resonatorCanvas" width="480" height="340" aria-label="Wave source positions and boundary"></canvas>
+                <p class="hint" id="resonatorCaption">Wave sources · centered at (0, 0)</p>
+                <div id="advancedResonators">
+                <label class="field" for="resonatorsList">Wave sources</label>
+                <select id="resonatorsList" size="5" aria-label="Wave sources"></select>
+                <div class="button-row"><button id="addResonatorButton">Add</button><button id="editResonatorButton">Edit</button><button id="removeResonatorButton">Remove</button></div>
                 </div>
-                <label class="field">Combine operator<select id="combineOperator" data-config="combineOperator"><option>+</option><option>-</option><option>*</option><option>/</option></select></label>
-                <label class="field" id="basicWaveform">Waveform<select id="waveform" data-config="waveform"><option>sinc</option><option>sine</option><option>square</option><option>sawtooth</option><option>triangle</option></select></label>
                 <label class="field">Rotation (degrees)<input id="resonatorRotationDegrees" data-config="resonatorRotationDegrees" type="number" step="any" min="-36000" max="36000"></label>
+                <label class="field" data-mode="continuous">Combine operator<select id="combineOperator" data-config="combineOperator"><option>+</option><option>-</option><option>*</option><option>/</option></select></label>
+                <div id="phaseTiming">
+                    <label class="field">Speed (steps / second)<input id="speed" data-config="speed" type="number" step="any" min="0.1" max="240"></label>
+                <label class="field">Phase steps<input id="steps" data-config="steps" type="number" step="1" min="1" max="10000"></label>
+</div>
+                <div id="particleTiming" data-mode="particles"></div>
+                <div data-mode="particles">
+                    <div class="switch-row"><span id="sourcesPlayingLabel">Wave sources playing</span><button id="sourcesPlaying" data-switch="sourcesPlaying" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="sourcesPlayingLabel"><span></span></button></div>
+                <p class="hint">Turn off to pause source force and phase while existing waves continue.</p>
+                <label class="field">Source radius (cells)<input id="sourceRadius" data-config="sourceRadius" type="number" step="any" min="0" max="12"></label>
+                <p class="hint">Sine sources add force to the cells. A small circular footprint makes rounded ripples.</p>
+</div>
+                <p class="hint"><output id="currentPhase"></output></p>
             </section>
             <section aria-labelledby="boundaryHeading"><h2 id="boundaryHeading">Boundary</h2>
-                <label class="field">Shape<select id="boundary" data-config="boundary"><option>None</option><option>Circle</option><option>Binary Split</option><option>Triangle</option><option>Square</option><option>Rectangle</option><option>Pentagon</option><option>Hexagon</option><option>Septagon</option><option>Octagon</option><option>9-sides</option><option>10-sides</option><option>11-sides</option><option>12-sides</option><option>Custom</option></select></label>
+                <label class="field">Shape<select id="boundary" data-config="boundary"></select></label>
                 <div id="customSides" hidden><label class="field">Number of sides<input id="sides" data-config="sides" type="number" step="1" value="" min="3" max="128" ></label></div>
                 <label class="field" id="radiusField">Radius<input id="radius" data-config="radius" type="number" step="any" value="" min="0.001" max="10000" ></label>
                 <div id="rectangleDimensions" hidden><label class="field">Width<input id="boundaryWidth" data-config="boundaryWidth" type="number" step="any" min="0.001" max="10000"></label><label class="field">Height<input id="boundaryHeight" data-config="boundaryHeight" type="number" step="any" min="0.001" max="10000"></label></div>
                 <label class="field">Rotation (degrees)<input id="boundaryRotationDegrees" data-config="boundaryRotationDegrees" type="number" step="any" min="-36000" max="36000"></label>
-                <label class="field">Maximum reflections<input id="maxReflections" data-config="maxReflections" type="number" min="0" max="256" step="1" value="2"></label>
-                <p class="hint" id="reflectionBudgetHint" role="status"></p>
+                <div data-mode="continuous">
+                    <label class="field">Maximum reflections<input id="maxReflections" data-config="maxReflections" type="number" min="0" max="256" step="1" value="2"></label>
+                <p class="hint" id="reflectionBudgetHint" role="status"></p></div>
+                <div data-mode="particles">
+                    <label class="field">Reflection power (%)<input id="reflectionPower" data-config="reflectionPower" type="number" min="0" step="any" value="100"></label>
+                <div class="row"><label class="field">Size X (cells)<input id="gridWidth" data-config="gridWidth" type="number" min="16" step="1"></label><label class="field">Size Y (cells)<input id="gridHeight" data-config="gridHeight" type="number" min="16" step="1"></label></div>
+                <p class="hint" id="gridHint" role="status"></p>
+</div>
                 <p class="hint" id="boundaryHint"></p>
             </section>
+            <section data-mode="particles" aria-labelledby="startingHeading"><h2 id="startingHeading">Starting Arrangement</h2>
+                <label class="field">Default starting value<input id="defaultValue" data-config="defaultValue" type="number" step="any" min="-10000" max="10000"></label>
+                <label class="field" for="startingPointsList">Starting points</label><select id="startingPointsList" size="5" aria-label="Starting points"></select>
+                <div class="button-row"><button id="addPointButton">Add</button><button id="editPointButton">Edit</button><button id="removePointButton">Remove</button></div>
+                <div class="button-row"><button id="addCircleButton">Add circle…</button><button id="resetSimulationButton">Restart</button></div>
+                <p class="hint">Points set the nearest cell's starting displacement. All cells start with zero velocity. Editing the simulation restarts at Step 0.</p>
+            </section>
+            <section data-mode="particles" aria-labelledby="rulesHeading"><h2 id="rulesHeading">Cell Rules</h2>
+                <div class="field"><span id="cellShapeLabel">Cell Shape</span><div class="cell-shape-control" role="group" aria-labelledby="cellShapeLabel"><span>Square</span><button id="cellShapeToggle" class="switch" type="button" role="switch" aria-label="Hexagonal cells" aria-checked="false"><span></span></button><span>Hexagon</span></div></div>
+                <label class="field">Cellular rule<select id="cellRule" data-config="cellRule"></select></label>
+                <div class="row" id="squareKernelDimensions"><label class="field">Kernel width<input id="kernelWidth" data-config="kernelWidth" type="number" min="1" max="15" step="1"></label><label class="field">Kernel height<input id="kernelHeight" data-config="kernelHeight" type="number" min="1" max="15" step="1"></label></div>
+                <div id="hexKernelDimensions" hidden><label class="field">Kernel radius<input id="kernelRadius" data-config="kernelRadius" type="number" min="0" max="7" step="1"></label></div>
+                <p id="kernelSummary" class="hint"></p>
+                <div id="customKernel" hidden><button id="editKernelButton" class="button" type="button">Edit kernel values…</button></div>
+                <label class="field">Coupling<input id="coupling" data-config="coupling" type="number" min="0" max="2" step="0.05"></label>
+                <label class="field">Damping<input id="damping" data-config="damping" type="number" min="0" max="1" step="0.001"></label>
+                <p id="ruleHint" class="hint"></p>
+            </section>
             <section aria-labelledby="viewHeading"><h2 id="viewHeading">View Controls</h2>
-                <label class="field range-field">Fuzzy Level<output id="fuzzyLevelDisplay"></output><input id="fuzzyLevel" data-config="fuzzyLevel" type="range" min="0" max="100" step="1"></label>
+                <label data-mode="continuous" class="field range-field">Fuzzy Level<output id="fuzzyLevelDisplay"></output><input id="fuzzyLevel" data-config="fuzzyLevel" type="range" min="0" max="100" step="1"></label>
+                <label data-mode="particles" class="field range-field">Smoothing<output id="smoothingDisplay"></output><input id="smoothing" data-config="smoothing" type="range" min="0" max="100" step="1"></label>
                 <label class="field">Min Override <span class="hint">(min: <output id="minDisplay">0</output>)</span><div class="override"><input id="minOverride" type="number" step="any" min="0" aria-label="Min Override" disabled><button id="minOverrideToggle" class="switch" role="switch" aria-label="Enable Min Override" aria-checked="false"><span></span></button></div></label>
                 <label class="field">Max Override <span class="hint">(max: <output id="maxDisplay">0</output>)</span><div class="override"><input id="maxOverride" type="number" step="any" min="0" aria-label="Max Override" disabled><button id="maxOverrideToggle" class="switch" role="switch" aria-label="Enable Max Override" aria-checked="false"><span></span></button></div></label>
                 <label class="field">Rotation (degrees)<input id="rotationDegrees" data-config="rotationDegrees" type="number" step="any" value="" min="-36000" max="36000" ></label>
@@ -223,9 +274,11 @@
         </div>
     </aside>
     <main id="mainView">
-        <canvas id="mainCanvas" aria-label="Digital cymatics wave interference visualization"></canvas>
+        <canvas id="mainCanvas" aria-label="Continuous wave interference visualization"></canvas><canvas id="particleCanvas" aria-label="Cellular particle wave visualization" hidden></canvas>
         <div class="view-buttons" aria-label="View controls">
             <button id="playPauseButton" aria-label="Pause" title="Pause" aria-pressed="true"><svg id="pauseIcon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zm8 0h4v16h-4z"/></svg><svg id="playIcon" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m7 4 14 8-14 8z"/></svg></button>
+            <button data-mode="particles" id="stepButton" aria-label="Advance one step" title="Advance one step"><svg fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 4 11 8-11 8V4zm13 0h3v16h-3z"/></svg></button>
+            <button data-mode="particles" id="restartButton" aria-label="Restart simulation" title="Restart simulation"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 8M4 4v6h6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
             <button id="zoomInButton" aria-label="Zoom in" title="Zoom in">+</button><button id="zoomOutButton" aria-label="Zoom out" title="Zoom out">−</button>
             <button id="homeButton" aria-label="Reset view" title="Reset view"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9"/></svg></button>
             <button id="gotoButton" aria-label="Go to coordinates" title="Go to coordinates"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-width="2"/><circle cx="12" cy="12" r="3"/><path d="M12 1v5m0 12v5M1 12h5m12 0h5" stroke-width="2"/></svg></button>
@@ -235,13 +288,28 @@
         <output id="coordinates" hidden></output><output id="renderStatus"></output><div id="errorBanner" role="alert" hidden></div>
     </main>
     <div id="toast" role="status" hidden></div>
-    <dialog id="resonatorModal" aria-labelledby="resonatorModalTitle"><div class="modal-heading"><h2 id="resonatorModalTitle">Add resonator</h2><button class="close-modal" aria-label="Close">×</button></div>
-        <form id="resonatorForm" class="modal-body"><div class="row"><label class="field">X<input id="edit_x" data-editor="edit_x" type="number" step="any" value="" min="-1000000.0" max="1000000.0" ></label><label class="field">Y<input id="edit_y" data-editor="edit_y" type="number" step="any" value="" min="-1000000.0" max="1000000.0" ></label></div><label class="field">Amplitude<input id="edit_amplitude" data-editor="edit_amplitude" type="number" step="any" value="" min="-10000" max="10000" ></label><label class="field">Frequency<input id="edit_frequency" data-editor="edit_frequency" type="number" step="any" value="" min="0" max="10000" ></label><label class="field">Phase Multiplier<input id="edit_phase_multiplier" data-editor="edit_phase_multiplier" type="number" step="any" value="" min="-1000" max="1000" ></label><label class="field">Phase Offset (radians)<input id="edit_phase_offset" data-editor="edit_phase_offset" type="number" step="any" value="" min="0" max="6.283185307179586" ></label><label class="field">Waveform<select id="edit_waveform"><option>sinc</option><option>sine</option><option>square</option><option>sawtooth</option><option>triangle</option></select></label>
+    <dialog id="resonatorModal" aria-labelledby="resonatorModalTitle"><div class="modal-heading"><h2 id="resonatorModalTitle">Add wave source</h2><button class="close-modal" aria-label="Close">×</button></div>
+        <form id="resonatorForm" class="modal-body">
+            <label class="field" id="sourcePatternField">Arrangement<select id="sourcePattern"><option value="single">Add Single Source</option><option value="circle">Add Circle of Sources</option><option value="line">Add Line of Sources</option></select></label>
+            <label class="field" id="sourceCountField" hidden>Number of sources<input id="sourceCount" type="number" min="1" max="32" step="1" value="6" required></label>
+            <div id="sourceCenter" class="row"><label class="field">X<input id="edit_x" data-editor="edit_x" type="number" step="any" value="" min="-1000000.0" max="1000000.0" ></label><label class="field">Y<input id="edit_y" data-editor="edit_y" type="number" step="any" value="" min="-1000000.0" max="1000000.0" ></label></div><div id="sourceCircle" hidden><label class="field">Distance from center<input id="sourceCircleRadius" type="number" min="0" max="10000" step="any" value="1.5" required></label><label class="field">Rotation (degrees)<input id="sourceCircleRotation" type="number" min="-36000" max="36000" step="any" value="0" required></label></div>
+            <div id="sourceLine" hidden><div class="row"><label class="field">Starting X<input id="sourceStartX" type="number" step="any" value="-2" required></label><label class="field">Starting Y<input id="sourceStartY" type="number" step="any" value="0" required></label></div><div class="row"><label class="field">Ending X<input id="sourceEndX" type="number" step="any" value="2" required></label><label class="field">Ending Y<input id="sourceEndY" type="number" step="any" value="0" required></label></div></div>
+            <label class="field">Amplitude<input id="edit_amplitude" data-editor="edit_amplitude" type="number" step="any" value="" min="-10000" max="10000" ></label><label class="field">Frequency<input id="edit_frequency" data-editor="edit_frequency" type="number" step="any" value="" min="0" max="10000" ></label><label class="field">Phase Multiplier<input id="edit_phase_multiplier" data-editor="edit_phase_multiplier" type="number" step="any" value="" min="-1000" max="1000" ></label><label class="field">Phase Offset (radians)<input id="edit_phase_offset" data-editor="edit_phase_offset" type="number" step="any" value="" min="0" max="6.283185307179586" ></label>
+            <label class="field" data-mode="continuous">Waveform<select id="edit_waveform"><option>sinc</option><option>sine</option><option>square</option><option>sawtooth</option><option>triangle</option></select></label>
             <p class="hint">Phase = global phase × Phase Multiplier + Phase Offset.</p><p id="resonatorError" class="form-error" role="alert"></p>
             <div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button class="button primary" type="submit">Apply</button></div>
         </form>
     </dialog>
-    <dialog id="shareModal" aria-labelledby="shareTitle"><div class="modal-heading"><h2 id="shareTitle">Share</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p>This link includes your resonators, boundary, phase, colors, and view.</p><label class="field">Shareable link<textarea id="shareURL" readonly spellcheck="false"></textarea></label><p class="hint">Opens at cymatics.art. Settings stay in the link; no account is needed.</p><div class="modal-actions"><button id="copyShareButton" class="button primary">Copy link</button></div></div></dialog>
+    <dialog id="kernelModal" aria-labelledby="kernelTitle"><div class="modal-heading"><h2 id="kernelTitle">Custom kernel</h2><button class="close-modal" aria-label="Close">×</button></div>
+        <form id="kernelForm" class="modal-body"><p id="kernelEditorHint" class="hint"></p><div class="kernel-scroll" id="kernelScroll"><div id="kernelGrid" role="group" aria-label="Custom kernel values"></div></div><p class="hint">Each value is a signed convolution weight. The outlined cell is the center. Changes take effect when you choose Apply.</p><p id="kernelError" class="form-error" role="alert"></p><div class="modal-actions"><button class="button" type="button" data-close>Cancel</button><button class="button primary" type="submit">Apply</button></div></form>
+    </dialog>
+    <dialog id="pointModal" aria-labelledby="pointTitle"><div class="modal-heading"><h2 id="pointTitle">Add starting point</h2><button class="close-modal" aria-label="Close">×</button></div>
+        <form id="pointForm" class="modal-body"><div class="row"><label class="field">X<input id="pointX" type="number" step="any" required></label><label class="field">Y<input id="pointY" type="number" step="any" required></label></div><label class="field">Starting value<input id="pointValue" type="number" step="any" min="-10000" max="10000" required></label><p id="pointError" class="form-error" role="alert"></p><div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button class="button primary" type="submit">Apply</button></div></form>
+    </dialog>
+    <dialog id="circleModal" aria-labelledby="circleTitle"><div class="modal-heading"><h2 id="circleTitle">Add a circle of starting points</h2><button class="close-modal" aria-label="Close">×</button></div>
+        <form id="circleForm" class="modal-body"><div class="row"><label class="field">Center X<input id="circleX" type="number" step="any" value="0" required></label><label class="field">Center Y<input id="circleY" type="number" step="any" value="0" required></label></div><label class="field">Radius<input id="circleRadius" type="number" step="any" min="0" max="10000" value="3" required></label><label class="field">Number of points<input id="circleCount" type="number" step="1" min="1" max="512" value="64" required></label><label class="field">Starting value<input id="circleValue" type="number" step="any" min="-10000" max="10000" value="1" required></label><p id="circleError" class="form-error" role="alert"></p><div class="modal-actions"><button type="button" class="button" data-close>Cancel</button><button class="button primary" type="submit">Add circle</button></div></form>
+    </dialog>
+    <dialog id="shareModal" aria-labelledby="shareTitle"><div class="modal-heading"><h2 id="shareTitle">Share</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p>This link includes both modes and opens the selected mode. Particle simulations replay to the saved step.</p><label class="field">Shareable link<textarea id="shareURL" readonly spellcheck="false"></textarea></label><p class="hint">Opens at cymatics.art. Settings stay in the link; no account is needed.</p><div class="modal-actions"><button id="copyShareButton" class="button primary">Copy link</button></div></div></dialog>
     <dialog id="saveModal" aria-labelledby="saveTitle">
         <div class="modal-heading"><h2 id="saveTitle">Save</h2><button class="close-modal" aria-label="Close">×</button></div>
         <form id="saveForm" class="modal-body">
@@ -256,13 +324,14 @@
             <p class="hint" id="cropHint"></p>
             <div id="videoOptions" hidden>
                 <label class="field">Resolution<select id="videoResolution"><option value="480">480p (480 px high)</option><option value="720" selected>720p (720 px high)</option><option value="1080">1080p (1080 px high)</option><option value="2160">4K (2160 px high)</option><option value="custom">Custom</option></select></label>
-                <div class="row"><label class="field">FPS<input id="videoFps" type="number" min="1" max="60" step="1" value="30" required disabled></label><label class="field">Phase cycles<input id="videoCycles" type="number" min="1" max="300" step="1" value="3" required disabled></label></div>
-                <p id="videoSummary" class="hint" role="status"></p>
-                <p class="hint">Cycle duration follows Phase Steps / Speed. Frames are evenly spaced through each complete phase cycle. MP4 is preferred, with WebM as a fallback. Keep this tab visible while exporting; complex patterns take longer to export.</p>
+                <div class="row"><label class="field">FPS<input id="videoFps" type="number" min="1" max="60" step="1" value="30" required disabled></label><label class="field" data-mode="particles">Frames<input id="videoFrames" type="number" min="1" max="18000" step="1" value="300" required disabled></label></div>
+                <label class="field" data-mode="particles">Starting frame<input id="videoStartFrame" type="number" min="1" max="1000000000" step="1" value="1" required disabled></label>
+                <label class="field" data-mode="continuous">Phase cycles<input id="videoCycles" type="number" min="1" max="300" step="1" value="1" required disabled></label><p id="videoSummary" class="hint" role="status"></p>
+                <p class="hint" id="videoTimingHint"></p>
             </div>
             <div class="row"><label class="field">Width (px)<input id="saveWidth" data-export="saveWidth" type="number" step="1" min="1" max="4096" required></label><label class="field">Height (px)<input id="saveHeight" data-export="saveHeight" type="number" step="1" min="1" max="4096" required></label></div>
             <label class="field">Filename<input id="saveFilename" type="text" value="Cymatics.art.png" required></label>
-            <p class="hint" id="saveViewHint">Exports the current view at the selected size. Animation is captured at its current phase.</p>
+            <p class="hint" id="saveViewHint">Exports the current view at the selected size. The current particle state and step are included.</p>
             <p id="saveError" class="form-error" role="alert"></p>
             <div id="videoProgress" hidden>
                 <progress id="videoProgressBar" value="0" max="1" aria-label="Video export progress"></progress>
@@ -273,24 +342,22 @@
             <div class="modal-actions"><button id="saveJsonButton" class="button" type="button">Save JSON</button><button id="saveImageButton" class="button primary" type="submit">Save image</button></div>
         </form>
     </dialog>
-    <dialog id="openModal" aria-labelledby="openTitle"><div class="modal-heading"><h2 id="openTitle">Open</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p>Restore a PNG saved by Cymatics.art or a Cymatics.art JSON configuration.</p><label id="dropZone">Choose a file or drop it here<input id="openFileInput" type="file" accept="image/png,.png,application/json,.json" hidden></label><p id="openError" class="form-error" role="alert"></p></div></dialog>
+    <dialog id="openModal" aria-labelledby="openTitle"><div class="modal-heading"><h2 id="openTitle">Open</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body"><p>Restore a PNG or JSON saved by either version of Cymatics.art, including particle cell state when present.</p><label id="dropZone">Choose a file or drop it here<input id="openFileInput" type="file" accept="image/png,.png,application/json,.json" hidden></label><p id="openError" class="form-error" role="alert"></p></div></dialog>
     <dialog id="gotoModal" aria-labelledby="gotoTitle"><div class="modal-heading"><h2 id="gotoTitle">Go to coordinates</h2><button class="close-modal" aria-label="Close">×</button></div><form id="gotoForm" class="modal-body"><div class="row"><label class="field">Center X<input id="gotoX" data-view="gotoX" type="number" step="any" value="" min="-1000000.0" max="1000000.0" required></label><label class="field">Center Y<input id="gotoY" data-view="gotoY" type="number" step="any" value="" min="-1000000.0" max="1000000.0" required></label></div><label class="field">View height (graph units)<input id="gotoHeight" data-view="gotoHeight" type="number" step="any" value="" min="0.0001" max="100000" required></label><p id="gotoError" class="form-error" role="alert"></p><div class="modal-actions"><button class="button primary" type="submit">Go</button></div></form></dialog>
     <dialog id="helpModal" aria-labelledby="helpTitle"><div class="modal-heading"><h2 id="helpTitle">Cymatics.art</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body">
-        <p id="helpAttribution" class="hint">Built by <a href="https://gods.art" target="_blank" rel="noopener">Caleb Madrigal</a> · v<span id="appVersion"></span></p>
-        <p><a href="https://cymatics.art" target="_blank" rel="noopener">Cymatics.art</a> is a wave interference pattern generator. It <a href="https://gods.art" target="_blank" rel="noopener">my</a> way of sharing many of the techniques I've learned over years of playing and experimenting for playing with wave interference patterns to make math art. Technically, this is doesn't work quite like cymatics, but it is similar in look and feel, and is similarly wave-based.</p>
-        <p>Note that this is a fully self-contained <a href="https://gods.art/articles/single_file_web_apps" target="_blank" rel="noopener">Single-File Web App</a>, meaning the entire app is a single HTML file which can be downloaded and run offline.</p>
+        <p id="helpAttribution">Built by <a href="https://gods.art" target="_blank" rel="noopener">Caleb Madrigal</a> · Version <span id="appVersion"></span></p>
+        <p><a href="https://cymatics.art">Cymatics.art</a> is a wave interference pattern generator with continuous and particle modes. It is <a href="https://gods.art" target="_blank" rel="noopener">my</a> way of sharing techniques developed over years of experimenting with wave patterns to make math art. It is similar to cymatics in look and feel.</p>
+        <p>This is a fully self-contained <a href="https://gods.art/articles/single_file_web_apps" target="_blank" rel="noopener">Single-File Web App</a>: download the entire app as one HTML file and run it offline.</p>
         <h2 id="helpDocumentationHeading">Help</h2>
-        <h3 id="helpWaveSourcesHeading">Wave Sources</h3><p>Basic mode distributes sources evenly around the center (a single source sits at the origin). Advanced mode lets you add, edit, and remove individual sources with their own X/Y, amplitude, frequency, phase multiplier, phase offset, and waveform. The <code>waves_list</code> stores these settings. Rotation in Wave Sources rotates the entire layout around the origin in both modes; Advanced X/Y values remain the coordinates before that rotation. Switching modes preserves your sources; changing a Basic wave source control regenerates a uniform arrangement.</p>
-        <p>Frequency is cycles per graph unit. The phase of each wave is <code>phase × phase_multiplier + phase_offset</code>. Sinc uses FuzzyGraph’s radial sine divided by radial distance, with a finite core at the source. The other waveforms have constant amplitude.</p>
-        <h3>Boundaries and reflections</h3><p>Boundary radius is the distance from the center to each vertex. Rectangle uses its Width and Height instead of Radius. Boundary Rotation rotates the walls around the origin independently of the wave sources and view. Waves reflect specularly at the walls and interfere with the direct waves using the same combine operator. The field is clipped outside the boundary. None shows unbounded waves.</p>
-        <p>Maximum reflections defaults to 2. Polygons, including the 64-sided Circle approximation, accept 0–8; Binary Split accepts 0–256. Zero keeps only direct waves. A shared budget of 8,192 paths includes all wave sources and direct waves. If the requested depth exceeds the budget, the deepest complete reflection level that fits is used for every wave source, and the sidebar shows the effective depth. Each reflected path must cross all its walls in the correct order. This finite image-source model is an artistic wave model, not an exact vibrating-plate or infinite-reverberation solver.</p>
-        <p>Binary Split means two parallel, infinite walls at <code>x = −radius</code> and <code>x = +radius</code>. Each reflection preserves amplitude and phase. Sources outside a boundary are marked in red in the position preview; move them inside for an enclosed-source pattern.</p>
-        <p>Operators fold left in list order: each direct wave, then its valid reflections. Subtraction, multiplication, and division apply to reflected contributions too. Near-zero divisors are bounded to keep rendering finite.</p>
-        <h3>Phase and view</h3><p>The Phase section is above Wave Sources in both Basic and Advanced modes. The app starts playing. The canvas Pause button selects Fixed phase; Play selects Animated phase. The button and sidebar radio buttons stay synchronized.</p><p>Animated phase visits <code>2π × k / steps</code>, for k from 0 to steps − 1, at the selected number of steps per second. It wraps without duplicating 0 and 2π. Fixed phase accepts radians from 0 to 2π. Animation pauses while a dialog is open or the tab is hidden.</p>
-        <p>Drag to pan. Scroll or pinch to zoom. + and − zoom around the center; Home fits the boundary, and Go to sets an exact center and view height. The fullscreen button below Go to hides navigation and controls; press Escape or the button again to exit. Rotation is in degrees. Fuzzy Level uses the same power transfer as FuzzyGraph; zero highlights near-zero wave values. Min Override defaults to zero and stays enabled when other settings change. Max Override defaults to 1 and stays at your selected value when settings or the view change. Turn it off manually to use the current frame’s sampled maximum.</p>
-        <h3>Color and files</h3><p>Background Color sets the area outside the boundary, including saved images. The color maps and color adjustments come from FuzzyGraph. Color Start is an offset in color-map entries; Color Cycles repeats the map. Hue Shift is in degrees; Saturation and Luminosity are percentage adjustments.</p>
-        <p>Save offers Image (PNG), Video, and JSON from the same dialog. Video provides resolution, FPS, and phase-cycle controls; cycle length follows Phase Steps / Speed, rounded to whole video frames. MP4 is used when recording is supported, with WebM as a fallback. Video frames use equal phase increments and fixed timestamps, so rendering speed does not change playback timing. The final frame is one phase step before the first, without duplicating the endpoint. Older browsers use live recording as a fallback. Keep this tab visible while exporting. Cancel export, Escape, or closing the dialog stops recording without downloading a partial file. Video exports preserve the main view and its phase. Integer phase multipliers repeat cleanly over each global phase cycle. PNG exports include embedded settings; videos do not. When a closed boundary is fully visible, Crop to boundary exports its tight bounds, with transparency outside the shape for PNG and Background Color outside the shape for video. Width and Height stay linked to the boundary aspect ratio. Margin defaults to 0 pixels and adds space around the boundary within the selected output dimensions: transparent for PNG images and Background Color for videos. Infinite Binary Split walls and None cannot be cropped. Open restores saved PNG images or JSON configurations. Share makes a link for <code>https://cymatics.art</code>. Download saves this entire app as one HTML file that works offline, including your current pattern. No sign-ups or tracking.</p>
-    </div></dialog>
+        <h3>Continuous / Particles</h3><p>The switch at the top of the sidebar changes simulation mode. Each mode remembers its own settings, view, colors, and state. Continuous mode evaluates wave equations with reflected paths. Particle mode evolves cell displacement and velocity using a cellular rule; square and hexagonal cells are available.</p>
+        <h3>Wave Sources</h3><p>The source list is always available. Add a single source, a circle of sources, or a line between two endpoints. Circle and line additions append to the list, up to 32 sources total. A single-source circle is centered at its origin; a one-source line uses its starting point. Edit or remove selected sources, including the last one. An empty list produces a zero wave field. Rotation turns the entire arrangement around the origin.</p><p>Each source has position, amplitude, frequency, Phase Multiplier, and Phase Offset. Continuous mode also has a waveform and combine operator. Particle sources apply sine force rather than overwrite cells; Source radius spreads the force across nearby cells. Wave sources playing pauses only source force and phase while the cellular simulation continues.</p>
+        <h3>Phase and playback</h3><p>Continuous mode has fixed or animated phase; Steps divides a complete 2π cycle, and Speed controls steps per second. A source's phase is global phase × Phase Multiplier + Phase Offset. In particle mode, Speed controls cellular steps and Phase steps sets the source clock period. Play/Pause freezes the whole simulation. Single step advances once; Restart resets the starting arrangement.</p>
+        <h3>Boundary</h3><p>Choose a boundary, size, and rotation. None leaves continuous waves unbounded; particle mode uses damped edges of its finite grid. Continuous reflections mirror source paths and combine them using the selected operator; Maximum reflections is limited by a total path budget. Binary Split uses parallel walls. Circle and Ellipse reflections use a 64-segment approximation. Ellipse uses independent width and height, measured before boundary rotation.</p><p>Particle mode reflects motion using Reflection power (100% by default); values above 100% amplify returning waves. Size X/Y sets the lattice dimensions, subject to available graphics memory and hardware limits. Pentagram and Hexagram are available in particle mode.</p>
+        <h3>Starting Arrangement</h3><p>Particle cells begin at Default starting value with zero velocity. Add individual starting displacements or a circle of points. Changing physical simulation settings restarts at Step 0; color and camera changes preserve the current state.</p>
+        <h3>Cell Rules</h3><p>Select a preset convolution rule or Custom. Square kernels have independent width and height. Hexagonal kernels use a radius: radius 1 includes the center and its six neighbors. Edit kernel values opens a matching square or hexagonal grid; Apply commits changes and Cancel discards them. Coupling controls propagation and Damping removes energy. Some signed custom rules can grow quickly.</p>
+        <h3>View and Color</h3><p>Continuous Fuzzy Level softens magnitude bands; particle Smoothing blends the display between cells. Min and Max Override set color scaling and stay enabled until changed. Rotation turns the view. Color controls and Background Color work in both modes. Drag to pan, pinch or use +/− to zoom, Home to frame the pattern, and Go to coordinates to position it precisely. Fullscreen hides navigation and the sidebar; Escape exits.</p>
+        <h3>Save, share, and offline use</h3><p>Save PNG embeds both modes and the complete particle grid. Save JSON and Download app preserve the same state. Open accepts these files and older continuous or particle PNGs/JSON. Share stores settings and the particle source history in the URL, then replays to the saved step.</p><p>Video uses MP4 when supported and WebM otherwise. Choose resolution and FPS. Continuous video records complete, evenly spaced phase cycles without duplicating the endpoint. Particle video uses Frames and Starting frame: 1 means Step 0 from the simulation's beginning. Each output frame advances one cellular step. Export does not change the live simulation. Crop to boundary and a pixel margin work for both images and video when a closed boundary is fully visible. Videos include cymatics.art source metadata.</p>
+</div></dialog>
     <script id="savedConfig" type="application/json">null</script>
     <script>window.process = { env: { NODE_ENV: "production" } };</script>
     <script type="module">

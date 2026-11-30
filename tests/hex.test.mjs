@@ -51,7 +51,7 @@ test('point forces drive a single nearest hexagon and circular footprints reach 
     assert.ok(neighbors[0]>0);for(const value of neighbors)near(value,neighbors[0]);
 });
 test('hexagonal masks and reflecting boundaries retain a constant field including star notches',()=>{
-    for(const boundary of ['Circle','Square','Rectangle','Pentagram','Hexagram']){
+    for(const boundary of ['Circle','Ellipse','Square','Rectangle','Pentagram','Hexagram']){
         const cfg=hex({boundary,waves_list:[],defaultValue:1}),d=grid_domain(cfg),next=step_cpu(initial_state(cfg,d),0,cfg,d);assert.ok(d.active>0&&d.active<d.width*d.height);
         for(let i=0;i<d.mask.length;i++)if(d.mask[i])near(next[i*4],1,1e-5);
     }

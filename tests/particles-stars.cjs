@@ -32,7 +32,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             await page.locator('#showSaveButton').click();assert.equal(await page.locator('#cropBoundary').isChecked(),true);
             await page.locator('#cropMargin').fill('8');await page.locator('#cropMargin').press('Tab');await page.locator('#saveWidth').fill('240');await page.locator('#saveWidth').press('Tab');
             const pending=page.waitForEvent('download');await page.locator('#saveImageButton').click();const file=path.join(output,shape+'.png');await(await pending).saveAs(file);
-            const pngCfg=await read_png_config(new Blob([await fs.readFile(file)]));assert.equal(pngCfg.boundary,shape);
+            const pngCfg=(await read_png_config(new Blob([await fs.readFile(file)]))).particles;assert.equal(pngCfg.boundary,shape);
             const alpha=await page.evaluate(async({bytes,points,cfg})=>{
                 const image=await createImageBitmap(new Blob([new Uint8Array(bytes)],{type:'image/png'})),canvas=document.createElement('canvas');canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext('2d');ctx.drawImage(image,0,0);
                 return points.map(p=>{const x=Math.floor(canvas.width/2+(p.x-cfg.xCenter)*canvas.height/cfg.yHeight),y=Math.floor(canvas.height/2-(p.y-cfg.yCenter)*canvas.height/cfg.yHeight);return ctx.getImageData(x,y,1,1).data[3];});

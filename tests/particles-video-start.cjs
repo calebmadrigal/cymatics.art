@@ -9,6 +9,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
     const root=path.resolve(__dirname,'..'),{default_config}=await import(pathToFileURL(root+'/src/js/cellular.js'));
     const cfg={...default_config(),cellShape:process.env.CELL_SHAPE||'square',playing:false,advanced:true,boundary:'None',gridWidth:32,gridHeight:32,sourceRadius:0,coupling:0,damping:0,smoothing:0,colorMap:'gray',reverseColor:false,yHeight:25.6,waves_list:[{x:0,y:0,amplitude:1,frequency:0,phase_multiplier:0,phase_offset:Math.PI/2,waveform:'sine'}]};
+    // Give each cell enough pixels that codec quantization cannot erase the first small impulse.
+    const videoSize=256;
     const output=await fs.mkdtemp(path.join(os.tmpdir(),'particle-start-frame-'));
     const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     try {
@@ -20,7 +22,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         let downloaded=0;page.on('download',()=>downloaded++);
         for(const start of [4,1]) {
             await page.locator('#showSaveButton').click();await page.locator('#saveType').selectOption('video');await page.locator('#videoResolution').selectOption('custom');
-            for(const[id,value]of [['saveWidth',128],['saveHeight',128],['videoFps',10],['videoFrames',4],['videoStartFrame',start]]){await page.locator('#'+id).fill(String(value));await page.locator('#'+id).press('Tab');}
+            for(const[id,value]of [['saveWidth',videoSize],['saveHeight',videoSize],['videoFps',10],['videoFrames',4],['videoStartFrame',start]]){await page.locator('#'+id).fill(String(value));await page.locator('#'+id).press('Tab');}
             await page.waitForFunction(()=>!document.getElementById('saveImageButton').disabled);
             const pending=page.waitForEvent('download');await page.locator('#saveImageButton').click();const download=await pending;
             if(process.env.FORCE_WEBM==='1')assert.ok(download.suggestedFilename().endsWith('.webm'));
@@ -28,9 +30,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             const meta=JSON.parse(execFileSync(process.env.FFPROBE_PATH||'/opt/homebrew/bin/ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',file],{encoding:'utf8'}));
             assert.equal(Number(meta.streams[0].nb_read_frames),4);assert.ok(Math.abs(Number(meta.streams[0].duration||meta.format.duration)-.4)<.1);
             const frames=execFileSync(process.env.FFMPEG_PATH||'/opt/homebrew/bin/ffmpeg',['-v','error','-i',file,'-frames:v','4','-f','rawvideo','-pix_fmt','rgb24','pipe:1']);
-            const offset=cfg.cellShape==='hexagon'?(64*128+64)*3:(62*128+66)*3;
+            const center=videoSize/2,offset=cfg.cellShape==='hexagon'?(center*videoSize+center)*3:((center-4)*videoSize+center+4)*3;
             for(let frame=0;frame<4;frame++){
-                const step=start-1+frame,value=Math.min(1,.8*.8*.12*step*(step+1)/2),expected=Math.round(value*255),i=frame*128*128*3+offset;
+                const step=start-1+frame,value=Math.min(1,.8*.8*.12*step*(step+1)/2),expected=Math.round(value*255),i=frame*videoSize*videoSize*3+offset;
                 assert.ok(Math.abs(frames[i]-expected)<=12,`Starting frame ${start}, output ${frame}: got ${frames[i]}, expected ${expected} at Step ${step}`);
             }
             assert.equal(await page.locator('#renderStatus').textContent(),'Step: 5');

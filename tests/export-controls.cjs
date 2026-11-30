@@ -16,7 +16,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     page.on('console', m=>{if(m.type()==='error') console.log('CONSOLE',m.text())});
     const origin = process.env.APP_URL || 'http://127.0.0.1:8000';
     async function load(cfg) {
-        await page.goto(origin + (cfg ? '/?config=' + encodeURIComponent(JSON.stringify(cfg)) : ''));
+        await page.goto(origin + (cfg ? '?config=' + encodeURIComponent(JSON.stringify(cfg)) : ''));
         await page.waitForFunction(()=>document.getElementById('renderStatus').textContent.includes('reflected paths'),null,{timeout:90000});
         assert.equal(await page.locator('#errorBanner').isVisible(), false);
     }
@@ -31,7 +31,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     }
     try {
         await load();
-        const defaults = { numResonators:'2', distance:'1.5', frequency:'2', resonatorRotationDegrees:'0', boundary:'Binary Split', radius:'8', boundaryRotationDegrees:'0', fuzzyLevel:'22', colorMap:'gnuplot2', minOverride:'0' };
+        const defaults = { resonatorRotationDegrees:'0', boundary:'Binary Split', radius:'8', boundaryRotationDegrees:'0', fuzzyLevel:'22', colorMap:'gnuplot2', minOverride:'0' };
         for (const [id,value] of Object.entries(defaults)) assert.equal(await page.locator('#'+id).inputValue(),value,id);
         assert.equal(await page.locator('#maxOverride').inputValue(),'1');
         await assertMin();
@@ -40,10 +40,9 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await page.locator('#playPauseButton').click();
         await page.screenshot({path:output+'/defaults.png'});
         await page.locator('#showHelpButton').click();
-        assert.equal(await page.locator('#helpModal a').count(),2);
-        assert.equal(await page.locator('#helpModal').getByRole('link', { name: 'FuzzyGraph' }).getAttribute('href'),'https://fuzzygraph.com');
+        assert.equal(await page.locator('#appVersion').textContent(),'3.0.0');
         assert.equal(await page.locator('#helpModal').getByRole('link', { name: 'Caleb Madrigal' }).getAttribute('href'),'https://gods.art');
-        assert.equal(await page.locator('#helpModal').getByRole('link', { name: 'FuzzyGraph' }).evaluate(a=>getComputedStyle(a).color),'rgb(223, 51, 224)');
+        assert.equal(await page.locator('#helpModal').getByRole('link', { name: 'Caleb Madrigal' }).evaluate(a=>getComputedStyle(a).color),'rgb(223, 51, 224)');
         assert.equal((await page.locator('#helpModal').textContent()).includes('GLSL / WebGL 2'),false);
         await page.locator('#helpModal .close-modal').click();
         await page.locator('#showSaveButton').click();
@@ -60,7 +59,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await setMax(8);
         await page.locator('#colorMap').selectOption('viridis');
         assert.equal(await page.locator('#maxOverride').inputValue(),'8');
-        await page.locator('#amplitude').fill('3'); await page.locator('#amplitude').press('Tab');
+        await page.locator('#editResonatorButton').click();await page.locator('#edit_amplitude').fill('3');await page.locator('#resonatorForm .primary').click();
         assert.equal(await page.locator('#maxOverride').isDisabled(),false); await assertMin();
         assert.equal(await page.locator('#maxOverride').inputValue(),'8');
         await setMax(8);
@@ -87,7 +86,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.equal(await page.locator('#maxOverride').isDisabled(),false);
         assert.equal(await page.locator('#maxOverride').inputValue(),'8');
         await page.locator('#maxOverrideToggle').click();
-        await page.locator('#amplitude').fill('4'); await page.locator('#amplitude').press('Tab');
+        await page.locator('#editResonatorButton').click();await page.locator('#edit_amplitude').fill('4');await page.locator('#resonatorForm .primary').click();
         assert.equal(await page.locator('#maxOverride').isDisabled(),true);
         console.log('PASS selected max survives wave, phase, step, view, resize and sidebar changes; manual disable stays disabled');
 
@@ -110,7 +109,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         await page.screenshot({path:output+'/crop-save.png'});
         const downloadPromise=page.waitForEvent('download'); await page.locator('#saveImageButton').click();
         const download=await downloadPromise, pngPath=output+'/rectangle.png'; await download.saveAs(pngPath);
-        const metadata=await read_png_config(new Blob([await fs.readFile(pngPath)]));
+        const metadata=(await read_png_config(new Blob([await fs.readFile(pngPath)]))).continuous;
         assert.equal(metadata.boundary,'Rectangle'); assert.equal(metadata.boundaryWidth,4); assert.equal(metadata.boundaryHeight,2); assert.equal(metadata.yHeight,2);
         const pixels = await page.evaluate(async data=>{
             const image=await createImageBitmap(new Blob([new Uint8Array(data)],{type:'image/png'}));

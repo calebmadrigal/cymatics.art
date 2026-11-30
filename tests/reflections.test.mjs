@@ -20,7 +20,7 @@ test('reflection depth defaults, limits, imports and boundary changes preserve e
 });
 
 test('zero reflections retains direct waves and boundary clipping', () => {
-    for (const boundary of ['Binary Split', 'Triangle', 'Circle', 'Rectangle', 'Custom', 'None']) {
+    for (const boundary of ['Binary Split', 'Triangle', 'Circle', 'Ellipse', 'Rectangle', 'Custom', 'None']) {
         const cfg = config({ boundary, maxReflections: 0 }); const scene = build_sources(cfg);
         assert.equal(scene.sources.length, cfg.waves_list.length); assert.equal(scene.effectiveDepth, 0);
         assert.ok(scene.sources.every(s => s.order === 0));

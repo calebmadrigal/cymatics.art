@@ -1,9 +1,9 @@
 # cymatics.art
 
-Cymatics.art - digital cymatics
+Cymatics.art 3.0.1 — continuous and particle wave art
 
 
-A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with reflecting boundaries, individual wave sources, phase animation, and GLSL rendering. The canonical share URL is https://cymatics.art.
+A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
 
 ## Build and run
 
@@ -53,22 +53,36 @@ Official references: [Workers Static Assets configuration](https://developers.cl
 
 `images/favicon_wb.png` is the source image. Each build regenerates 16, 32, and 48 px PNG favicons, the 180 px Apple touch icon, 192 and 512 px Android/Chrome icons, and a multi-size ICO (16, 24, 32, 48, 64, 128, 256). The generated icon links are embedded into the HTML so offline copies retain their icons. `scripts/package-assets.cjs` also copies the icon files to the deployment root and `dist/images`.
 
-## Controls
+## Modes and controls
 
-- **Wave Sources:** Basic mode distributes up to 32 sources uniformly around the origin. One source sits at the origin. Advanced mode provides Add, Edit, and Remove, including per-source position, waveform, and phase settings. Switching modes preserves the list; changing a Basic wave source control regenerates it. Wave Source Rotation rotates the layout around the origin in both modes while retaining the original source X/Y values.
-- **Boundary:** None, Circle, Binary Split, regular polygons with 3–12 sides, Rectangle with independent Width and Height, or Custom with 3–128 sides. Radius measures center to vertices. Binary Split means parallel infinite walls at x = ±radius. Boundary Rotation rotates the walls around the origin independently of the sources and camera. The position preview shows the rotated walls and sources and marks sources outside them in red. Maximum reflections defaults to 2; select 0–8 for polygons or 0–256 for Binary Split. The sidebar reports when the shared 8,192-path budget limits the effective depth.
-- **Phase:** Located directly above Wave Sources in both Basic and Advanced modes. Starts playing by default. The canvas Play/Pause button selects Animated/Fixed and stays synchronized with the sidebar. Fixed radians in [0, 2π], or discrete animation with `steps` evenly spaced phases and speed in steps per second. Source phase is `phase * phase_multiplier + phase_offset`. Dialogs and hidden tabs pause animation.
-- **View:** Drag to pan, scroll/pinch to zoom, Home to fit, Go to for precise coordinates and height. The fullscreen button below Go to fills the screen and hides the sidebar and top navigation; Escape or the button exits, restoring the prior sidebar layout. Browsers without native fullscreen use the same full-view layout within the browser window. Rotation is in degrees. Fuzzy Level uses FuzzyGraph's power transfer on the absolute combined wave; zero highlights near-zero values. Min Override defaults to zero and remains enabled when other settings change. Max Override defaults to 1. Max Override stays at the selected value when settings, phase, or the view change, including window resizing. Turn it off manually to use the current frame’s sampled maximum.
-- **Color:** Background Color controls the area outside the boundary in both the canvas and saved PNGs. Original FuzzyGraph color maps, reverse/invert, entry offset, cycles, hue, saturation, and luminosity adjustments.
-- **Files:** The existing Save dialog offers Image (PNG) and Video. Video controls include resolution presets/custom dimensions, FPS (1–60), and phase cycles. Cycle duration follows Phase Steps / Speed, rounded to whole output frames. MP4 recording is preferred; supported WebM encoders are tried as fallback. Export uses a separate canvas without changing the main view. Frame-by-frame encoding uses exactly `framesPerCycle × cycles` frames, with phase `startPhase + 2π × (frame % framesPerCycle) / framesPerCycle` and timestamp `frame / FPS`. This keeps the phase increment and playback timing uniform across the seam, even if Phase Steps does not divide the output frame count or rendering is slow. The 2π endpoint is not duplicated. Progress/cancellation are available; keep the tab visible. Older browsers without WebCodecs retain a sequential live-recording fallback. Videos include source metadata (`SOURCE=cymatics.art` and a comment linking to `https://cymatics.art`), including the live-recording fallback; fallback packets are copied without re-encoding. Videos use Background Color outside cropped shapes and do not include restorable settings. Exports are limited to five minutes and 512 MB. Save a PNG with full settings embedded in an uncompressed iTXt chunk (`cymaticsconfig`), or export JSON. Crop to boundary is checked when a closed boundary is fully visible; it links export dimensions to the camera-oriented boundary bounds and makes pixels outside the shape transparent for PNG. For cropped images and videos, Margin defaults to 0 and specifies whole pixels on each side inside the selected output dimensions. The margin is transparent for PNG images and filled with Background Color for videos. Linked dimensions preserve the boundary aspect ratio after subtracting the margin. Binary Split and None have no finite crop. Open restores either. Share encodes all settings, including the view and `waves_list`, in URL parameters.
+The **Continuous / Particles** switch sits at the top of the sidebar. Both modes share the source list, position preview, boundary and color controls, camera navigation, fullscreen, dialogs, file handling, and video encoder. Each mode remembers its own settings and camera; switching away freezes its animation, and switching back resumes its existing state. The default mode is Continuous.
 
-Each source is stored exactly as a JSON object in `waves_list`. New saves and shared links use this key; older `resonators_list` configurations are migrated on import:
+- **Wave Sources:** the list always shows. Add opens a modal with Single Source, Circle of Sources, and Line of Sources. Circle adds uniformly spaced sources around a center at a chosen distance and rotation. A line includes both endpoints, with evenly spaced sources between them. One circle source sits at its center; one line source sits at its start. Additions append to the list, with a maximum of 32 sources. Edit and Remove act on the selected source, including the last one. Empty source lists are allowed in both modes. Rotation turns the arrangement while retaining stored X/Y coordinates.
+- **Continuous:** sinc, sine, square, sawtooth, and triangle sources; `+`, `-`, `*`, `/` combine operators; Fixed or Animated phase, Steps, Speed, Fuzzy Level, and budgeted reflected paths. Phase = global phase × Phase Multiplier + Phase Offset.
+- **Particles:** additive sine forces with adjustable source footprint, full simulation Play/Pause, Single step, Restart, and a separate Wave sources playing switch. Source-only pause freezes force and the source phase clock while existing motion continues. Speed controls cellular steps per second; Phase steps controls the source clock period. Step appears at the bottom right.
+- **Boundary:** None, Circle, Ellipse, polygons, Rectangle, or Custom sides with radius/dimensions and rotation. Ellipse uses width and height before rotation, and the same 64-segment wall model as Circle. Binary Split parallel walls are available in Continuous; Pentagram and Hexagram are available in Particles. Old particle Binary Split files still load. Particle Reflection power defaults to 100% and may exceed 100%. Grid Size X/Y has no application upper bound, but graphics limits and available memory still apply.
+- **Starting Arrangement (Particles):** a default displacement and a list of signed starting points, including a circle generator. Initial velocity is zero. Changing physical settings restarts the grid; colors, smoothing, speed, and camera changes preserve it.
+- **Cell Rules (Particles):** circular ripples, Gaussian waves/diffusion, cardinal, diagonal, horizontal, vertical, Mexican hat, or Custom. Square kernels have independent width and height (1–15); hexagonal kernels have radius 0–7. Radius 1 contains seven hexagons. Custom editing opens a modal arranged to match the lattice. Coefficients for each shape are remembered independently. Coupling sets propagation and Damping removes energy.
+- **View and Color:** Continuous Fuzzy Level or particle Smoothing, independent Min/Max Override, rotation, all FuzzyGraph color maps and adjustments, and Background Color. Overrides remain until explicitly changed. Drag/pinch or use +/−, Home, and Go to coordinates. Fullscreen hides the sidebar and navigation; Escape exits. On mobile, the sidebar slides down.
+- **Save:** one shared modal provides PNG, JSON, and video. Crop to boundary appears when a closed boundary is fully visible; pixel margin works for images and videos and is included inside the chosen output dimensions. PNG backgrounds outside the crop are transparent; video uses Background Color.
+
+Each source is a JSON object in `waves_list`:
 
 ```json
 {"x": 1.2, "y": 1.2, "amplitude": 7.5, "frequency": 2.5, "phase_multiplier": 0, "phase_offset": 1.571, "waveform": "sinc"}
 ```
 
-Waveforms: sinc, sine, square, sawtooth, triangle. Frequency is cycles per graph unit. Sinc follows FuzzyGraph's phased radial sine divided by radial distance, with a finite source core. Other waveforms do not decay with distance.
+### Files, links, and compatibility
+
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.0.1**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
+
+PNG, JSON, and downloaded HTML preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. Share includes both modes without the grid snapshot; the particle simulation replays from the beginning to the saved step. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
+
+### Video
+
+MP4 is preferred when the browser encoder supports it, with WebM and live-recording fallbacks. Both use the shared save modal's resolution and FPS controls. Continuous videos select a number of full phase cycles, sampled with equal phase increments including the loop seam and without a duplicated endpoint. Particle videos select a frame count and an absolute starting frame: **1 means Step 0**, from the initial arrangement. Each output frame advances one simulation step, independently of live playback speed. Export uses a separate renderer and preserves the live simulation.
+
+Videos include `cymatics.art` source metadata. Keep the tab visible while exporting. Cancel export or close the dialog to stop. Exports are limited to five minutes, 4096 px per output side, 12 megapixels, and a 512 MB buffer.
 
 ## Reflection model
 
@@ -80,30 +94,24 @@ This is a finite geometric wave-interference model for art, rather than a full v
 
 ## Source layout and checks
 
-- `src/index.html`: interface, modal markup, inline styles, and the Parcel entry module.
-- `src/js/app.js`: nanostores configuration and DOM interactions, file flows, and animation.
-- `src/js/cymatics.js`: source JSON validation, geometry, reflections, wave math, and CPU reference evaluation.
-- `src/js/cymatics_glsl.js`: WebGL 2 field rendering using source textures and a color-map texture.
-- `src/js/ga_color.js`: FuzzyGraph color data and adjustments, retained from the reference project.
-- `src/js/png.js`: PNG settings metadata read/write.
-- `src/js/video.js`: uniform phase sampling, timestamped MP4/WebM encoding using WebCodecs and [Mediabunny](https://mediabunny.dev/) (MPL-2.0), live-recording fallback, cancellation, and resource cleanup.
-- `tests/cymatics.test.mjs`: geometry, waveform, phase, schema validation, and PNG round-trip tests.
-- `tests/reflections.test.mjs`: analytic deep-reflection solutions, ordered wall checks, depth validation, legacy settings, path budgets, and tiled GPU data.
-- `tests/reflections.cjs`: optional Playwright checks for real GPU/CPU parity through depth 8/256, budget feedback, reflection settings in PNG/share/offline files, and mobile controls.
-- `tests/video.test.mjs`: format preference and fallback, video timing, phase cycles, limits, and recorder cleanup.
-- `tests/video.cjs`: optional Playwright checks for actual MP4/WebM downloads, cancellation, preserved settings, and mobile controls. Set `FFPROBE_PATH` to also validate exact decoded frame counts, dimensions, timestamps, and duration; `FFMPEG_PATH` checks decoded frame content. Covers mismatched phase-step/FPS counts and deliberately slow rendering.
-- `tests/crop-margin.cjs`: optional Playwright checks for transparent PNG and decoded MP4/WebM pixel margins, aspect ratios, invalid inputs, Rectangle field order, and versioned downloads. Set `FFPROBE_PATH` and `FFMPEG_PATH` for file inspection.
-- `tests/export-controls.cjs`: optional Playwright checks for override defaults and persistence, links, rectangle exports, aspect-ratio locking, and transparent boundary crops.
-- `tests/dialogs-icons.cjs`: optional Playwright checks for embedded favicons, the white title link, and text-selection drags that cross modal boundaries.
-- `tests/fullscreen.cjs`: optional Playwright checks for native fullscreen, Escape, mobile fallback, Go To dialogs, viewport sizing, and sidebar restoration.
-- `tests/browser.cjs`: optional Playwright integration checks for actual GPU/CPU parity, editor, animation, share links, PNG restore, offline download, and mobile layout.
+- `src/index.html`: one shared sidebar, main view, dialogs, and inline style.
+- `src/js/app.js`: shared nanostores controller, mode sessions, animation, source editing, navigation, and file/export flows.
+- `src/js/settings.js`: unified document schema and migration from both former apps.
+- `src/js/sources.js`: single, circle, and line generation with atomic source-budget validation.
+- `src/js/geometry.js`: shared boundary geometry, world/camera transforms, crop and export sizing.
+- `src/js/cymatics.js` and `cymatics_glsl.js`: continuous equations, reflected paths, CPU reference and WebGL renderer.
+- `src/js/cellular.js` and `cellular_glsl.js`: cellular rules, square/hexagonal lattices, CPU reference, GPU simulation, and snapshots.
+- `src/js/ga_color.js`, `png.js`, and `video.js`: one copy of color data, PNG metadata, and MP4/WebM encoding for both modes.
 
-Run `npm test` for the core tests and `node scripts/check-build.cjs` after building to verify the single-file output. To run browser checks with an existing Playwright installation:
+Run `npm test` for numerical, migration, source-generation, reflection-budget, and video timing checks. `npm run build` verifies that the output embeds every script and style.
+
+Browser checks use an existing Playwright installation and Chromium. Serve the repository root so GPU reference modules are accessible:
 
 ```sh
-PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8000 node tests/browser.cjs
+python3 -m http.server 8173 --bind 127.0.0.1
+PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8173/dist/index.html node tests/unified.cjs
 ```
 
-Optionally set `CHROMIUM_PATH` to an installed Chromium executable. Browser tests write screenshots and downloads to a temporary directory.
+Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks.
 
 ≈ Built by [Caleb Madrigal](https://gods.art) ≈

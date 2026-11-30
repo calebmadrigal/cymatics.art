@@ -14,4 +14,5 @@ for (const target of [path.join(dist, 'favicon.png'), path.join(dist, 'images', 
     fs.copyFileSync(path.join(root, 'images', 'favicon_wb.png'), target);
 }
 fs.copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'Cymatics.art.html'));
+fs.copyFileSync(path.join(root, '_redirects'), path.join(dist, '_redirects'));
 require('./check-build.cjs');

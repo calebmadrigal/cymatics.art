@@ -33,7 +33,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.equal(await page.locator('#exitFullscreenIcon').isVisible(), true); assert.equal(await page.locator('#enterFullscreenIcon').isVisible(), false);
         const ids = await page.locator('.view-buttons button').evaluateAll(buttons => buttons.map(b => b.id));
         assert.equal(ids.at(-1), 'fullscreenButton'); assert.equal(ids.at(-2), 'gotoButton');
-        for (const id of ids) assert.equal(await page.locator('#' + id).isVisible(), true);
+        for (const id of ids) assert.equal(await page.locator('#' + id).isVisible(), !['stepButton','restartButton'].includes(id));
         if (native) assert.equal(await page.evaluate(() => document.fullscreenElement === document.documentElement), true);
         const buffer = await page.locator('#mainCanvas').evaluate(c => ({ width: c.width, height: c.height, expectedWidth: Math.round(c.clientWidth * Math.min(devicePixelRatio || 1, 1.5)), expectedHeight: Math.round(c.clientHeight * Math.min(devicePixelRatio || 1, 1.5)) }));
         assert.equal(buffer.width, buffer.expectedWidth); assert.equal(buffer.height, buffer.expectedHeight);

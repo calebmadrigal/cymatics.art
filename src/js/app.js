@@ -1,42 +1,123 @@
-// UI state follows FuzzyGraph's nanostores + DOM event/listener style.
+// Nanostores + DOM listeners follow Cymatics.art and FuzzyGraph's coding style.
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
-import { TAU, MAX_RESONATORS, default_config, config_with_patch, validate_config, validate_resonator, generate_resonators,
-    build_sources, reflection_limit, rotated_resonators, inside_boundary, screen_to_world, phase_at_step, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cymatics.js';
+import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
+    rotated_sources, world_cell, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
+import { create_system } from './cellular_glsl.js';
+import { default_config as continuous_defaults, validate_resonator, config_with_patch, build_sources, rotated_resonators, inside_boundary, reflection_limit, phase_at_step, BOUNDARIES as CONTINUOUS_BOUNDARIES } from './cymatics.js';
+import { BOUNDARIES as PARTICLE_BOUNDARIES } from './cellular.js';
 import { create_renderer } from './cymatics_glsl.js';
+import { default_document, read_document, validate_mode, serialize_document } from './settings.js';
+import { add_sources } from './sources.js';
 import { add_png_config, read_png_config } from './png.js';
 import { supported_video_formats, video_export_formats, video_plan, video_phase, even_video_dimensions, video_filename, record_video } from './video.js';
-
 const $ = id => document.getElementById(id);
 $('appVersion').textContent = APP_VERSION;
 const offlineDocument = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-const config = map(default_config());
-const canvas = $('mainCanvas');
-let renderer = null, scene = null, sceneKey = '', listKey = '', colorsKey = '';
-let editIndex = null, selectedIndex = 0, frameRequested = false, toastTimer;
-let sampledRange = { min: 0, max: 1 };
-let saveCropBounds = null;
-let videoController = null, saveBusy = false, videoSummaryRequest = 0;
-
-function toast(message) {
-    $('toast').textContent = message; $('toast').hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => { $('toast').hidden = true; }, 3500);
+const config = map(continuous_defaults());
+const canvases = { continuous: $('mainCanvas'), particles: $('particleCanvas') };
+let mode = 'continuous', canvas = canvases.continuous;
+let sessions = null;
+sessions = make_sessions(default_document());
+function make_sessions(doc) {
+    return Object.fromEntries(['continuous','particles'].map(key => [key, { cfg: doc[key], renderer: sessions?.[key]?.renderer||null, scene: null, sceneKey: '', needsReset: true, target: 0, selectedIndex: 0, scrollTop: 0 }]));
 }
-
-function apply_config(candidate) {
-    const validated = validate_config(candidate);
-    if (!Object.hasOwn(matplotlibColorData, validated.colorMap)) throw new Error('Unknown color map.');
-    config.set(validated);
+let renderer = null, scene = null, sceneKey = '', listKey = '', pointsKey = '', colorsKey = '';
+let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, frameRequested = false, toastTimer;
+let sampledRange = { min: 0, max: 1 }, saveCropBounds = null;
+let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
+const physicalKeys = ['waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
+function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
+function physical_key(cfg) { return JSON.stringify(physicalKeys.map(name=>cfg[name])); }
+function continuous_key(cfg) { return JSON.stringify(['waves_list','resonatorRotationDegrees','boundary','radius','sides','boundaryRotationDegrees','boundaryWidth','boundaryHeight','maxReflections'].map(key=>cfg[key])); }
+function prepare_session(key, session) {
+    const cfg=session.cfg;
+    if(!session.renderer) session.renderer=key==='particles'?create_system(canvases[key]):create_renderer(canvases[key]);
+    if(key==='particles' && session.needsReset) {
+        session.renderer.reset(cfg,cfg.snapshot||null);
+        session.target=cfg.snapshot?0:cfg.step;
+        session.scene={geometry:session.renderer.domain.geometry}; session.sceneKey=physical_key(cfg);
+        session.cfg={...cfg}; delete session.cfg.snapshot; session.cfg.step=0; session.cfg.sourceStep=0;
+        session.renderer.configure(session.cfg);
+    } else if(key==='continuous' && (session.needsReset || !session.scene)) {
+        session.scene=build_sources(cfg); session.sceneKey=continuous_key(cfg);
+    }
+    session.needsReset=false;
 }
-
-function update_config(patch) { apply_config(config_with_patch(config.get(), patch)); }
-function set_switch(id, value) { $(id).setAttribute('aria-checked', String(value)); }
-
-for (const name of Object.keys(matplotlibColorData).sort((a, b) => a.localeCompare(b))) {
-    const option = document.createElement('option'); option.value = name; option.textContent = name;
-    $('colorMap').append(option);
+function activate_mode(nextMode) {
+    const session=sessions[nextMode];
+    prepare_session(nextMode,session);
+    if(renderer) { sessions[mode].cfg=config.get(); sessions[mode].renderer=renderer; sessions[mode].scene=scene; sessions[mode].sceneKey=sceneKey;sessions[mode].selectedIndex=selectedIndex;sessions[mode].scrollTop=document.querySelector('.sidebar-content').scrollTop; }
+    restoreEpoch++; restoring=false;
+    mode=nextMode;canvas=canvases[mode];renderer=session.renderer;scene=session.scene;sceneKey=session.sceneKey;
+    for(const key of ['continuous','particles']) { canvases[key].hidden=key!==mode;canvases[key].id=key===mode?'mainCanvas':key+'Canvas'; }
+    pointers.clear();previousGesture=null;elapsed=0;previousTime=null;listKey=pointsKey='';
+    selectedIndex=session.selectedIndex;config.set(session.cfg);document.querySelector('.sidebar-content').scrollTop=session.scrollTop;
+    if(mode==='particles' && session.target>renderer.step) { restoring=true;const epoch=restoreEpoch;requestAnimationFrame(()=>restore_to_step(session.target,epoch)); }
+    request_render();
 }
+function load_document(candidate) {
+    const doc=read_document(candidate), next=make_sessions(doc);
+    for(const key of ['continuous','particles']) if(!Object.hasOwn(matplotlibColorData,doc[key].colorMap)) throw new Error('Unknown color map.');
+    // GPU reset is transactional; do it before replacing the current document.
+    prepare_session(doc.mode,next[doc.mode]);
+    restoreEpoch++;restoring=false;renderer=null;sessions=next;activate_mode(doc.mode);
+}
+function apply_config(candidate, restore=false) {
+    const next=validate_mode(mode,candidate);
+    if(!Object.hasOwn(matplotlibColorData,next.colorMap)) throw new Error('Unknown color map.');
+    if(mode==='particles') {
+        const key=physical_key(next), snapshot=next.snapshot, target=next.step;
+        if(renderer && (restore || sceneKey!==key)) {
+            const resetCfg={...next,...(!restore?{source_history:[]}: {})};
+            renderer.reset(resetCfg,restore?snapshot:null);
+            restoreEpoch++;restoring=false;sceneKey=key;scene={geometry:renderer.domain.geometry};
+            if(!restore) next.source_history=[];
+            sessions.particles.target=restore&&!snapshot?target:0;
+            if(sessions.particles.target>renderer.step) { restoring=true;const epoch=restoreEpoch;requestAnimationFrame(()=>restore_to_step(target,epoch)); }
+        }
+        delete next.snapshot;next.step=0;next.sourceStep=0;renderer?.configure(next);
+    } else {
+        const key=continuous_key(next);
+        if(key!==sceneKey) { scene=build_sources(next);sceneKey=key; }
+    }
+    sessions[mode].cfg=next;sessions[mode].scene=scene;sessions[mode].sceneKey=sceneKey;
+    config.set(next);
+}
+async function restore_to_step(target,epoch) {
+    try {
+        while(renderer && mode==='particles' && renderer.step<target && epoch===restoreEpoch) {
+            renderer.advance(Math.min(16,target-renderer.step)); request_render();
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+        }
+        if(epoch===restoreEpoch) { sessions.particles.target=0;restoring=false;toast(`Restored Step ${renderer.step}.`);request_render(); }
+    } catch(error) { if(epoch===restoreEpoch) {restoring=false;show_error(error);} }
+}
+function update_config(patch) {
+    const cfg=config.get();
+    if(mode==='particles' && Object.hasOwn(patch,'sourcesPlaying')&&patch.sourcesPlaying!==cfg.sourcesPlaying) {
+        restoreEpoch++;restoring=false;sessions.particles.target=0;
+        patch={...patch,source_history:record_source_toggle(cfg,renderer?.step||0,patch.sourcesPlaying)};
+    }
+    apply_config(mode==='continuous'?config_with_patch(cfg,patch):{...cfg,...patch,step:0,sourceStep:0});
+}
+function export_mode(key,includeCells=true) {
+    const session=sessions[key],cfg=key===mode?config.get():session.cfg;
+    if(key==='continuous') return {...cfg};
+    if(session.needsReset || !session.renderer) {
+        const copy={...cfg};if(!includeCells) delete copy.snapshot;return copy;
+    }
+    return {...cfg,step:includeCells?session.renderer.step:session.target||session.renderer.step,sourceStep:session.renderer.sourceStep,...(includeCells?{snapshot:session.renderer.snapshot()}: {})};
+}
+function export_config(includeCells=true,view=null) {
+    const modes=Object.fromEntries(['continuous','particles'].map(key=>[key,export_mode(key,includeCells)]));
+    if(view) modes[mode]={...modes[mode],...view};
+    return serialize_document(mode,modes);
+}
+function set_switch(id,value) { $(id).setAttribute('aria-checked',String(value)); }
+for(const name of Object.keys(matplotlibColorData).sort((a,b)=>a.localeCompare(b))) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('colorMap').append(option); }
+for(const name of CELL_RULES) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('cellRule').append(option); }
 
 function update_position_preview(cfg) {
     const preview = $('resonatorCanvas'), ctx = preview.getContext('2d');
@@ -50,7 +131,7 @@ function update_position_preview(cfg) {
     const displayScale = Math.min(cssWidth / 480, cssHeight / 340);
     const w = cssWidth / displayScale, h = cssHeight / displayScale;
     ctx.setTransform(preview.width / w, 0, 0, preview.height / h, 0, 0);
-    const extent = Math.max(cfg.boundary === 'Rectangle' ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y)), 1) * 1.2;
+    const extent = Math.max(['Rectangle','Ellipse'].includes(cfg.boundary) ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y)), 1) * 1.2;
     const scale = Math.min(w, h) / (2 * extent);
     const xy = p => [w / 2 + p.x * scale, h / 2 - p.y * scale];
     ctx.clearRect(0, 0, w, h);
@@ -71,10 +152,10 @@ function update_position_preview(cfg) {
     }
     ctx.stroke();
     let outside = 0;
-    rotated_resonators(cfg).forEach((r, i) => {
-        const [x, y] = xy(r), isInside = inside_boundary(r, scene.geometry, cfg.radius);
+    (mode==='particles'?rotated_sources(cfg):rotated_resonators(cfg)).forEach((r, i) => {
+        const [x, y] = xy(r), isInside = (() => { if(mode==='continuous') return inside_boundary(r,scene.geometry,cfg.radius); const c=world_cell(r,renderer.domain),i=cell_index(c.x,c.y,renderer.domain); return i>=0&&renderer.domain.mask[i]; })();
         if (!isInside) outside++;
-        if (cfg.advanced && i === selectedIndex) {
+        if (i === selectedIndex) {
             ctx.beginPath(); ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.arc(x, y, 11, 0, TAU); ctx.stroke();
         }
         ctx.fillStyle = isInside ? '#1f2937' : '#dc2626';
@@ -82,7 +163,7 @@ function update_position_preview(cfg) {
         ctx.font = '18px ui-sans-serif, system-ui'; ctx.fillText(String(i + 1), x + 9, y - 8);
     });
     ctx.fillStyle = '#9ca3af'; ctx.font = '16px ui-monospace, monospace'; ctx.fillText('0', w / 2 + 6, h / 2 + 19);
-    $('resonatorCaption').textContent = outside ? `${outside} source${outside === 1 ? '' : 's'} outside the boundary (red).` : 'Resonator positions · centered at (0, 0)';
+    $('resonatorCaption').textContent = outside ? `${outside} source${outside === 1 ? '' : 's'} outside the boundary (red).` : 'Wave source positions · centered at (0, 0)';
 }
 
 function update_color_preview(cfg) {
@@ -94,101 +175,102 @@ function update_color_preview(cfg) {
     for (let x = 0; x < 256; x++) { ctx.fillStyle = `rgb(${color(x / 255).join(',')})`; ctx.fillRect(x, 0, 1, 10); }
 }
 
+
 function sync_ui(cfg) {
-    for (const input of document.querySelectorAll('[data-config]')) {
-        if (document.activeElement !== input) input.value = cfg[input.dataset.config];
-        const output = $(input.id + 'Display');
-        if (output) output.textContent = cfg[input.dataset.config];
+    for(const input of document.querySelectorAll('[data-config]')) {
+        if(!Object.hasOwn(cfg,input.dataset.config)) continue;
+        if(document.activeElement!==input) input.value=cfg[input.dataset.config];
+        const output=$(input.id+'Display'); if(output) output.textContent=cfg[input.dataset.config];
     }
-    for (const button of document.querySelectorAll('[data-switch]')) set_switch(button.id, cfg[button.dataset.switch]);
-    set_switch('modeToggle', cfg.advanced);
-    $('modeLabel').textContent = cfg.advanced ? 'Advanced' : 'Basic';
-    $('basicResonators').hidden = cfg.advanced; $('basicWaveform').hidden = cfg.advanced;
-    $('advancedResonators').hidden = !cfg.advanced;
-    $('customSides').hidden = cfg.boundary !== 'Custom';
-    $('rectangleDimensions').hidden = cfg.boundary !== 'Rectangle';
-    $('radiusField').hidden = cfg.boundary === 'Rectangle';
-    $('radius').disabled = cfg.boundary === 'None';
-    $('boundaryRotationDegrees').disabled = cfg.boundary === 'None';
-    $('maxReflections').max = reflection_limit(cfg); $('maxReflections').disabled = cfg.boundary === 'None';
-    const playing = cfg.phaseMode === 'animated';
-    $('playPauseButton').setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    $('playPauseButton').title = playing ? 'Pause' : 'Play';
-    $('playPauseButton').setAttribute('aria-pressed', String(playing));
-    $('pauseIcon').toggleAttribute('hidden', !playing); $('playIcon').toggleAttribute('hidden', playing);
-    $('fixedPhase').hidden = cfg.phaseMode !== 'fixed'; $('animatedPhase').hidden = cfg.phaseMode !== 'animated';
-    document.querySelectorAll('[name=phaseMode]').forEach(radio => { radio.checked = radio.value === cfg.phaseMode; });
-    $('currentPhase').textContent = `Phase: ${cfg.phase.toFixed(3)} rad`;
-    $('boundaryHint').textContent = cfg.boundary === 'None' ? 'Unbounded waves · no reflections.' : cfg.boundary === 'Binary Split' ? 'Parallel walls · rotate around the origin.' : cfg.boundary === 'Circle' ? 'Circular wall · 64-segment reflection model.' : cfg.boundary === 'Rectangle' ? 'Width and height are measured before boundary rotation.' : 'Radius is measured from center to vertices.';
-    for (const key of ['minOverride', 'maxOverride']) {
-        const enabled = cfg[key] !== null;
-        $(key).disabled = !enabled; set_switch(key + 'Toggle', enabled);
-        if (document.activeElement !== $(key)) $(key).value = cfg[key] ?? '';
+    for(const button of document.querySelectorAll('[data-switch]')) if(Object.hasOwn(cfg,button.dataset.switch)) set_switch(button.id,cfg[button.dataset.switch]);
+    const particle=mode==='particles';
+    for(const element of document.querySelectorAll('[data-mode]')) element.hidden=element.dataset.mode!==mode;
+    set_switch('modeToggle',particle);$('modeLabel').textContent=particle?'Particles':'Continuous';
+    const names=particle?PARTICLE_BOUNDARIES.filter(name=>name!=='Binary Split'):CONTINUOUS_BOUNDARIES;
+    if($('boundary').dataset.boundaryMode!==mode) {
+        $('boundary').replaceChildren(...names.map(name=>{const option=document.createElement('option');option.value=option.textContent=name;return option;}));
+        if(particle && cfg.boundary==='Binary Split') {const legacy=new Option('Legacy Binary Split','Binary Split');legacy.disabled=true;$('boundary').append(legacy);}
+        $('boundary').dataset.boundaryMode=mode;
     }
-    const nextListKey = JSON.stringify(cfg.waves_list);
-    if (nextListKey !== listKey) {
-        listKey = nextListKey;
-        selectedIndex = Math.min(selectedIndex, cfg.waves_list.length - 1);
-        $('resonatorsList').replaceChildren(...cfg.waves_list.map((r, i) => {
-            const option = document.createElement('option'); option.value = i;
-            option.textContent = `${i + 1}. ${r.waveform}  (${+r.x.toFixed(2)}, ${+r.y.toFixed(2)})`;
-            option.title = `Amplitude ${r.amplitude}, frequency ${r.frequency}, phase ×${r.phase_multiplier} + ${r.phase_offset}`;
-            return option;
-        }));
-        $('resonatorsList').value = selectedIndex;
+    $('boundary').value=cfg.boundary;
+    const timingParent=particle?$('particleTiming'):$('animatedPhase');
+    if($('phaseTiming').parentElement!==timingParent) timingParent.append($('phaseTiming'));
+    $('speed').max=particle?240:120;
+    if(!particle) {
+        $('fixedPhase').hidden=cfg.phaseMode!=='fixed';$('animatedPhase').hidden=cfg.phaseMode!=='animated';
+        document.querySelectorAll('[name=phaseMode]').forEach(radio=>{radio.checked=radio.value===cfg.phaseMode;});
+        $('maxReflections').max=reflection_limit(cfg);$('maxReflections').disabled=cfg.boundary==='None';
+        $('reflectionBudgetHint').textContent=scene.limited?`Using ${scene.effectiveDepth} of ${scene.requestedDepth} reflections within the ${scene.pathBudget.toLocaleString()}-path budget.`:`${scene.pathCount.toLocaleString()} / ${scene.pathBudget.toLocaleString()} total paths · up to ${scene.effectiveDepth} reflections.`;
+        $('boundaryHint').textContent=cfg.boundary==='None'?'Unbounded waves · no reflections.':cfg.boundary==='Binary Split'?'Parallel walls · rotate around the origin.':cfg.boundary==='Circle'?'Circular wall · 64-segment reflection model.':cfg.boundary==='Ellipse'?'Elliptical wall · 64-segment reflection model. Width and height are measured before rotation.':'Radius is measured from center to vertices; rectangles and ellipses use width and height.';
     }
-    $('addResonatorButton').disabled = cfg.waves_list.length >= MAX_RESONATORS;
-    $('removeResonatorButton').disabled = cfg.waves_list.length <= 1;
-    const nextSceneKey = JSON.stringify([cfg.waves_list, cfg.resonatorRotationDegrees, cfg.boundary, cfg.radius, cfg.sides, cfg.boundaryRotationDegrees, cfg.boundaryWidth, cfg.boundaryHeight, cfg.maxReflections]);
-    if (sceneKey !== nextSceneKey) { sceneKey = nextSceneKey; scene = build_sources(cfg); }
-    const budgetHint = cfg.boundary === 'None' ? 'No boundary reflections.' : scene.limited ? `Using ${scene.effectiveDepth} of ${scene.requestedDepth} reflections: deeper complete levels exceed the ${scene.pathBudget.toLocaleString()}-path budget (${scene.pathCount.toLocaleString()} paths in use).` : `${scene.pathCount.toLocaleString()} / ${scene.pathBudget.toLocaleString()} total paths · up to ${scene.effectiveDepth} reflections.`;
-    if ($('reflectionBudgetHint').textContent !== budgetHint) $('reflectionBudgetHint').textContent = budgetHint;
-    update_position_preview(cfg); update_color_preview(cfg);
-    request_render();
+    $('customSides').hidden=cfg.boundary!=='Custom'; $('rectangleDimensions').hidden=!['Rectangle','Ellipse'].includes(cfg.boundary); $('radiusField').hidden=['Rectangle','Ellipse'].includes(cfg.boundary);
+    $('radius').disabled=cfg.boundary==='None';$('boundaryRotationDegrees').disabled=cfg.boundary==='None'; $('reflectionPower').disabled=cfg.boundary==='None';
+    const playing=particle?cfg.playing:cfg.phaseMode==='animated';
+    $('playPauseButton').setAttribute('aria-label',playing?'Pause':'Play'); $('playPauseButton').title=playing?'Pause':'Play'; $('playPauseButton').setAttribute('aria-pressed',String(playing));
+    $('pauseIcon').toggleAttribute('hidden',!playing); $('playIcon').toggleAttribute('hidden',playing);
+    for(const key of ['minOverride','maxOverride']) { const enabled=cfg[key]!==null; $(key).disabled=!enabled; set_switch(key+'Toggle',enabled); if(document.activeElement!==$(key)) $(key).value=cfg[key]??''; }
+    const nextListKey=JSON.stringify(cfg.waves_list);
+    if(nextListKey!==listKey) {
+        listKey=nextListKey; selectedIndex=Math.max(0,Math.min(selectedIndex,cfg.waves_list.length-1));
+        $('resonatorsList').replaceChildren(...cfg.waves_list.map((r,i)=>{ const option=document.createElement('option'); option.value=i; option.textContent=`${i+1}. ${r.waveform} (${+r.x.toFixed(2)}, ${+r.y.toFixed(2)})`; option.title=`Amplitude ${r.amplitude}, frequency ${r.frequency}, phase ×${r.phase_multiplier} + ${r.phase_offset}`; return option; }));
+        $('resonatorsList').value=selectedIndex;
+    }
+    $('addResonatorButton').disabled=cfg.waves_list.length>=MAX_SOURCES; $('editResonatorButton').disabled=!cfg.waves_list.length;$('removeResonatorButton').disabled=!cfg.waves_list.length;
+    if(particle) {
+    const nextPointsKey=JSON.stringify(cfg.starting_points);
+    if(nextPointsKey!==pointsKey) {
+        pointsKey=nextPointsKey; pointIndex=Math.max(0,Math.min(pointIndex,cfg.starting_points.length-1));
+        $('startingPointsList').replaceChildren(...cfg.starting_points.map((p,i)=>{ const option=document.createElement('option'); option.value=i; option.textContent=`${i+1}. (${+p.x.toFixed(2)}, ${+p.y.toFixed(2)}) = ${p.value}`; return option; })); $('startingPointsList').value=pointIndex;
+    }
+    $('addPointButton').disabled=cfg.starting_points.length>=MAX_POINTS; $('editPointButton').disabled=$('removePointButton').disabled=!cfg.starting_points.length;
+    $('customKernel').hidden=cfg.cellRule!=='Custom';
+    const hex=cfg.cellShape==='hexagon';
+    set_switch('cellShapeToggle',hex);$('squareKernelDimensions').hidden=hex;$('hexKernelDimensions').hidden=!hex;
+    $('kernelSummary').textContent=hex?`${1+3*cfg.kernelRadius*(cfg.kernelRadius+1)} hexagons · ${cfg.kernelRadius} neighbor ring${cfg.kernelRadius===1?'':'s'}`:`${cfg.kernelWidth} × ${cfg.kernelHeight} · ${cfg.kernelWidth*cfg.kernelHeight} cells`;
+    $('ruleHint').textContent=cfg.cellRule==='Custom'?'Custom convolution; signed weights and an unbalanced center can amplify motion.':cfg.cellRule==='Gaussian diffusion'?'First-order diffusion smooths cell values. Other rules evolve displacement and velocity.':cfg.cellRule==='Mexican hat waves'?'Signed inner and outer rings create growing, textured interactions.':'Normalized neighbor coupling produces waves. A radial kernel reduces visible lattice directions.';
+    if(renderer?.domain) {
+        const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} ${d.cellShape==='hexagon'?'hexagonal':'square'} cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
+        $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Finite grid with damped outer edges.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
+    }
+    }
+    if(renderer&&scene) update_position_preview(cfg);
+    update_color_preview(cfg); request_render();
 }
-
 function render() {
-    frameRequested = false;
-    if (!renderer || !scene) return;
-    const bounds = canvas.getBoundingClientRect();
-    // Limit display pixel density for responsive wave animation. Export has its own resolution.
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
-    const width = Math.max(1, Math.round(bounds.width * ratio)), height = Math.max(1, Math.round(bounds.height * ratio));
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    frameRequested=false; if(!renderer||!scene) return;
+    const bounds=canvas.getBoundingClientRect(), ratio=Math.min(window.devicePixelRatio||1,1.5);
+    const width=Math.max(1,Math.round(bounds.width*ratio)),height=Math.max(1,Math.round(bounds.height*ratio));
+    if(canvas.width!==width||canvas.height!==height) { canvas.width=width; canvas.height=height; }
     try {
-        sampledRange = renderer.draw(config.get(), scene);
-        $('minDisplay').textContent = sampledRange.min.toPrecision(3); $('maxDisplay').textContent = sampledRange.max.toPrecision(3);
-        $('renderStatus').textContent = `${config.get().waves_list.length} resonators · ${scene.sources.length - config.get().waves_list.length} reflected paths`;
-        $('errorBanner').hidden = true;
-    } catch (error) { show_error(error); }
+        sampledRange=renderer.draw(config.get(),scene); $('minDisplay').textContent=sampledRange.min.toPrecision(3); $('maxDisplay').textContent=sampledRange.max.toPrecision(3);
+        $('renderStatus').textContent=mode==='particles'?`Step: ${renderer.step}`:`${config.get().waves_list.length} wave sources · ${scene.sources.length-config.get().waves_list.length} reflected paths`;
+        $('currentPhase').textContent=`Phase: ${(mode==='particles'?(renderer.sourceStep/config.get().steps*TAU)%TAU:config.get().phase).toFixed(3)} rad${restoring?' · restoring…':''}`;
+        $('errorBanner').hidden=true;
+    } catch(error) { show_error(error); }
 }
-
-function request_render() { if (!frameRequested) { frameRequested = true; requestAnimationFrame(render); } }
-function show_error(error) { $('errorBanner').textContent = error.message; $('errorBanner').hidden = false; console.error(error); }
-
-const basicKeys = ['numResonators', 'distance', 'amplitude', 'frequency', 'phase_multiplier', 'waveform'];
-for (const input of document.querySelectorAll('[data-config]')) {
+function request_render() { if(!frameRequested) { frameRequested=true; requestAnimationFrame(render); } }
+function show_error(error) { $('errorBanner').textContent=error.message||String(error); $('errorBanner').hidden=false; }
+for(const input of document.querySelectorAll('[data-config]')) {
     function commit() {
-        input.setCustomValidity('');
-        if (input.value === '' || !input.checkValidity()) return;
-        const key = input.dataset.config, value = (input.tagName === 'SELECT' || input.type === 'color') ? input.value : Number(input.value);
-        const patch = { [key]: value };
-        if (basicKeys.includes(key)) patch.waves_list = generate_resonators({ ...config.get(), ...patch });
-        try { update_config(patch); }
-        catch (error) { input.setCustomValidity(error.message); }
+        input.setCustomValidity(''); if(input.value===''||!input.checkValidity()) return;
+        const key=input.dataset.config, value=(input.tagName==='SELECT'||input.type==='color')?input.value:Number(input.value), cfg=config.get();
+        const patch={ [key]:value };
+        if(key==='kernelWidth'||key==='kernelHeight') patch.custom_kernel=resize_kernel(cfg.custom_kernel,cfg.kernelWidth,cfg.kernelHeight,key==='kernelWidth'?value:cfg.kernelWidth,key==='kernelHeight'?value:cfg.kernelHeight);
+        if(key==='kernelRadius') patch.custom_hex_kernel=resize_hex_kernel(cfg.custom_hex_kernel,cfg.kernelRadius,value);
+        if(key==='cellRule'&&value==='Custom'&&cfg.cellRule!=='Custom') { if(cfg.cellShape==='hexagon') patch.custom_hex_kernel=preset_hex_kernel(cfg.cellRule,cfg.kernelRadius); else patch.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight); }
+        try { update_config(patch); } catch(error) { input.setCustomValidity(error.message); }
     }
-    input.addEventListener('input', commit);
-    input.addEventListener('change', () => {
-        commit();
-        if (!input.checkValidity() || input.value === '') {
-            toast(input.validationMessage || 'A value is required.'); input.setCustomValidity(''); input.value = config.get()[input.dataset.config];
-        }
-    });
+    input.addEventListener('input',commit); input.addEventListener('change',()=>{ commit(); if(!input.checkValidity()||input.value==='') { toast(input.validationMessage||'A value is required.'); input.setCustomValidity(''); input.value=config.get()[input.dataset.config]; } });
 }
-for (const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click', () => update_config({ [button.dataset.switch]: !config.get()[button.dataset.switch] }));
-$('playPauseButton').addEventListener('click', () => update_config({ phaseMode: config.get().phaseMode === 'animated' ? 'fixed' : 'animated' }));
-$('modeToggle').addEventListener('click', () => update_config({ advanced: !config.get().advanced }));
-document.querySelectorAll('[name=phaseMode]').forEach(r => r.addEventListener('change', () => update_config({ phaseMode: r.value })));
+for(const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click',()=>update_config({[button.dataset.switch]:!config.get()[button.dataset.switch]}));
+$('playPauseButton').addEventListener('click',()=>update_config(mode==='particles'?{playing:!config.get().playing}:{phaseMode:config.get().phaseMode==='animated'?'fixed':'animated'}));
+$('modeToggle').addEventListener('click',()=>{try{activate_mode(mode==='continuous'?'particles':'continuous');}catch(error){toast(error.message);}});
+document.querySelectorAll('[name=phaseMode]').forEach(radio=>radio.addEventListener('change',()=>update_config({phaseMode:radio.value})));
+$('cellShapeToggle').addEventListener('click',()=>update_config({cellShape:config.get().cellShape==='hexagon'?'square':'hexagon'}));
+function restart() { restoreEpoch++; restoring=false; if(renderer) { apply_config({...config.get(),step:0,sourceStep:0,source_history:[]},true); request_render(); } }
+$('stepButton').addEventListener('click',()=>{ if(!renderer) return; restoreEpoch++; restoring=false;sessions.particles.target=0; update_config({playing:false}); renderer.advance(); request_render(); });
+$('restartButton').addEventListener('click',restart); $('resetSimulationButton').addEventListener('click',restart);
+
 for (const key of ['minOverride', 'maxOverride']) {
     $(key + 'Toggle').addEventListener('click', () => {
         const enabled = config.get()[key] !== null;
@@ -224,34 +306,103 @@ for (const dialog of document.querySelectorAll('dialog')) {
     });
 }
 
-function edit_resonator(index = null) {
-    editIndex = index;
-    const cfg = config.get();
-    const resonator = index === null ? { x: 0, y: 0, amplitude: cfg.amplitude, frequency: cfg.frequency, phase_multiplier: cfg.phase_multiplier, phase_offset: 0, waveform: cfg.waveform } : cfg.waves_list[index];
-    for (const [key, value] of Object.entries(resonator)) $('edit_' + key).value = value;
-    $('resonatorError').textContent = ''; $('resonatorModalTitle').textContent = index === null ? 'Add resonator' : `Edit resonator ${index + 1}`;
-    open_dialog('resonatorModal');
-}
-$('resonatorsList').addEventListener('change', () => { selectedIndex = Number($('resonatorsList').value); update_position_preview(config.get()); });
-$('resonatorsList').addEventListener('dblclick', () => edit_resonator(selectedIndex));
-$('addResonatorButton').addEventListener('click', () => edit_resonator());
-$('editResonatorButton').addEventListener('click', () => edit_resonator(selectedIndex));
-$('removeResonatorButton').addEventListener('click', () => {
-    if (config.get().waves_list.length <= 1) return;
-    update_config({ waves_list: config.get().waves_list.filter((_, i) => i !== selectedIndex) });
+
+let kernelDraft=null;
+$('editKernelButton').addEventListener('click',()=>{
+    const cfg=config.get(),hex=cfg.cellShape==='hexagon';kernelDraft={shape:cfg.cellShape,values:[...kernel_values(cfg)]};
+    $('kernelTitle').textContent=hex?'Custom hexagonal kernel':'Custom square kernel';
+    const contentWidth=hex?(2*cfg.kernelRadius+1)*82-6:cfg.kernelWidth*75-5;
+    $('kernelModal').style.width=`min(${Math.max(540,Math.min(940,contentWidth+56))}px, calc(100vw - 40px))`;
+    $('kernelEditorHint').textContent=hex?`Radius ${cfg.kernelRadius} · ${kernelDraft.values.length} hexagons. Rows follow the hexagonal lattice; the center has coordinates Q 0, R 0.`:`${cfg.kernelWidth} × ${cfg.kernelHeight} cells. Rows run from positive Y at the top to negative Y at the bottom.`;
+    $('kernelError').textContent='';$('kernelGrid').classList.toggle('hexagonal',hex);$('kernelGrid').style.gridTemplateColumns=hex?'':`repeat(${cfg.kernelWidth},70px)`;
+    function input(index,a,b) {
+        const field=document.createElement('input');field.type='number';field.step='any';field.min=-1000;field.max=1000;field.required=true;field.value=kernelDraft.values[index];field.dataset.kernelIndex=index;
+        field.setAttribute('aria-label',hex?`Kernel Q ${a}, R ${b}`:`Kernel X ${a}, Y ${b}`);if(a===0&&b===0)field.classList.add('kernel-center');return field;
+    }
+    const nodes=[];
+    if(hex) {
+        const cells=hex_kernel_cells(cfg.kernelRadius);
+        for(let r=cfg.kernelRadius;r>=-cfg.kernelRadius;r--) {
+            const row=document.createElement('div');row.className='hex-kernel-row';
+            for(const p of cells.filter(p=>p.r===r)) {
+                const cell=document.createElement('div');cell.className='hex-kernel-cell'+(p.q===0&&p.r===0?' kernel-center':'');
+                const inner=document.createElement('label');inner.className='hex-kernel-inner';inner.append(input(p.index,p.q,p.r));cell.append(inner);row.append(cell);
+            }
+            nodes.push(row);
+        }
+    } else for(let y=cfg.kernelHeight-1;y>=0;y--)for(let x=0;x<cfg.kernelWidth;x++)nodes.push(input(y*cfg.kernelWidth+x,x-Math.floor(cfg.kernelWidth/2),y-Math.floor(cfg.kernelHeight/2)));
+    $('kernelGrid').replaceChildren(...nodes);open_dialog('kernelModal');
+    const scroll=$('kernelScroll');scroll.scrollLeft=Math.max(0,(scroll.scrollWidth-scroll.clientWidth)/2);scroll.scrollTop=Math.max(0,(scroll.scrollHeight-scroll.clientHeight)/2);
 });
-$('resonatorForm').addEventListener('submit', event => {
+$('kernelForm').addEventListener('submit',event=>{
     event.preventDefault();
     try {
-        const r = {};
-        for (const key of ['x', 'y', 'amplitude', 'frequency', 'phase_multiplier', 'phase_offset', 'waveform']) {
-            if ($('edit_' + key).value === '') throw new Error('Complete every resonator field.');
-            r[key] = key === 'waveform' ? $('edit_' + key).value : Number($('edit_' + key).value);
-        }
-        const resonator = validate_resonator(r), list = [...config.get().waves_list];
-        if (editIndex === null) { list.push(resonator); selectedIndex = list.length - 1; } else list[editIndex] = resonator;
-        update_config({ waves_list: list }); $('resonatorModal').close();
-    } catch (error) { $('resonatorError').textContent = error.message; }
+        if(!kernelDraft) return;
+        const values=[...kernelDraft.values];
+        for(const field of $('kernelGrid').querySelectorAll('input')) {if(field.value===''||!field.checkValidity())throw new Error('Enter a value from −1000 to 1000 in every cell.');values[Number(field.dataset.kernelIndex)]=Number(field.value);}
+        update_config(kernelDraft.shape==='hexagon'?{custom_hex_kernel:values}:{custom_kernel:values});$('kernelModal').close();
+    }catch(error){$('kernelError').textContent=error.message;}
+});
+$('kernelModal').addEventListener('close',()=>{kernelDraft=null;});
+
+function sync_source_pattern() {
+    const pattern=editIndex===null?$('sourcePattern').value:'single';
+    $('sourceCountField').hidden=pattern==='single';$('sourceCircle').hidden=pattern!=='circle';$('sourceLine').hidden=pattern!=='line';$('sourceCenter').hidden=pattern==='line';
+    for(const id of ['sourceCountField','sourceCircle','sourceLine','sourceCenter']) for(const input of $(id).querySelectorAll('input')) input.disabled=$(id).hidden;
+    $('sourcePatternField').hidden=editIndex!==null;
+    $('edit_x').parentElement.firstChild.textContent=pattern==='circle'?'Center X':'X';$('edit_y').parentElement.firstChild.textContent=pattern==='circle'?'Center Y':'Y';
+}
+$('sourcePattern').addEventListener('change',sync_source_pattern);
+function edit_resonator(index=null) {
+    editIndex=index;
+    const r=index===null?{...(config.get().waves_list[0]||{amplitude:1,frequency:2,phase_multiplier:-1,phase_offset:0,waveform:mode==='particles'?'sine':'sinc'}),x:0,y:0}:config.get().waves_list[index];
+    for(const key of ['x','y','amplitude','frequency','phase_multiplier','phase_offset','waveform']) $('edit_'+key).value=r[key];
+    $('sourcePattern').value='single';sync_source_pattern();
+    $('resonatorError').textContent='';$('resonatorModalTitle').textContent=index===null?'Add wave sources':`Edit wave source ${index+1}`;open_dialog('resonatorModal');
+}
+$('resonatorsList').addEventListener('change',()=>{selectedIndex=Number($('resonatorsList').value);update_position_preview(config.get());});
+$('resonatorsList').addEventListener('dblclick',()=>{if(config.get().waves_list.length)edit_resonator(selectedIndex);});
+$('addResonatorButton').addEventListener('click',()=>edit_resonator());$('editResonatorButton').addEventListener('click',()=>edit_resonator(selectedIndex));
+$('removeResonatorButton').addEventListener('click',()=>update_config({waves_list:config.get().waves_list.filter((_,i)=>i!==selectedIndex)}));
+$('resonatorForm').addEventListener('submit',event=>{
+    event.preventDefault();
+    try {
+        const r={};
+        for(const key of ['x','y','amplitude','frequency','phase_multiplier','phase_offset']) {if(!$('edit_'+key).disabled&&$('edit_'+key).value==='')throw new Error('Complete every wave source field.');r[key]=Number($('edit_'+key).value);}
+        r.waveform=mode==='particles'?'sine':$('edit_waveform').value;
+        let list;
+        if(editIndex===null) {
+            list=add_sources(config.get().waves_list,mode,$('sourcePattern').value,r,{
+                count:Number($('sourceCount').value),radius:Number($('sourceCircleRadius').value),rotation:Number($('sourceCircleRotation').value),
+                startX:Number($('sourceStartX').value),startY:Number($('sourceStartY').value),endX:Number($('sourceEndX').value),endY:Number($('sourceEndY').value)
+            });selectedIndex=config.get().waves_list.length;
+        } else {list=[...config.get().waves_list];list[editIndex]=(mode==='particles'?validate_source:validate_resonator)(r);}
+        update_config({waves_list:list});$('resonatorModal').close();
+    } catch(error) {$('resonatorError').textContent=error.message;}
+});
+function edit_point(index=null) {
+    editPointIndex=index; const p=index===null?{x:0,y:0,value:1}:config.get().starting_points[index];
+    $('pointX').value=p.x; $('pointY').value=p.y; $('pointValue').value=p.value; $('pointError').textContent=''; $('pointTitle').textContent=index===null?'Add starting point':`Edit starting point ${index+1}`; open_dialog('pointModal');
+}
+$('startingPointsList').addEventListener('change',()=>{pointIndex=Number($('startingPointsList').value);});
+$('startingPointsList').addEventListener('dblclick',()=>{if(config.get().starting_points.length) edit_point(pointIndex);});
+$('addPointButton').addEventListener('click',()=>edit_point()); $('editPointButton').addEventListener('click',()=>edit_point(pointIndex));
+$('removePointButton').addEventListener('click',()=>update_config({starting_points:config.get().starting_points.filter((_,i)=>i!==pointIndex)}));
+$('pointForm').addEventListener('submit',event=>{
+    event.preventDefault();
+    try {
+        const p=validate_point({x:Number($('pointX').value),y:Number($('pointY').value),value:Number($('pointValue').value)}), list=[...config.get().starting_points];
+        if(editPointIndex===null) {list.push(p);pointIndex=list.length-1;} else list[editPointIndex]=p;
+        update_config({starting_points:list}); $('pointModal').close();
+    } catch(error) { $('pointError').textContent=error.message; }
+});
+$('addCircleButton').addEventListener('click',()=>{$('circleError').textContent='';open_dialog('circleModal');});
+$('circleForm').addEventListener('submit',event=>{
+    event.preventDefault();
+    try {
+        const points=circle_points(Number($('circleCount').value),Number($('circleRadius').value),Number($('circleValue').value),Number($('circleX').value),Number($('circleY').value));
+        const list=[...config.get().starting_points,...points]; pointIndex=config.get().starting_points.length; update_config({starting_points:list}); $('circleModal').close();
+    } catch(error) { $('circleError').textContent=error.message; }
 });
 
 // View navigation, including rotation-aware pan and cursor-anchored zoom.
@@ -265,14 +416,13 @@ function zoom(factor, anchor = null) {
 }
 $('zoomInButton').addEventListener('click', () => zoom(1 / 1.5));
 $('zoomOutButton').addEventListener('click', () => zoom(1.5));
-$('homeButton').addEventListener('click', () => {
-    const cfg = config.get(), bounds = canvas.getBoundingClientRect();
-    const geometryBounds = boundary_view_bounds({ ...cfg, rotationDegrees: 0 });
-    const radius = cfg.boundary === 'None' ? Math.max(2, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y))) : cfg.radius;
-    const yHeight = Math.max(.0001, Math.min(100000, geometryBounds ? 1.25 * Math.max(geometryBounds.height, geometryBounds.width * bounds.height / bounds.width) : 2.5 * radius * Math.max(1, bounds.height / bounds.width)));
-    update_config({ xCenter: 0, yCenter: 0, yHeight, rotationDegrees: 0 });
+$('homeButton').addEventListener('click',()=>{
+    if(!renderer) return;
+    const bounds=canvas.getBoundingClientRect(),cfg=config.get();
+    if(mode==='particles') {const d=renderer.domain;update_config({xCenter:0,yCenter:0,yHeight:1.08*Math.max(d.worldHeight,d.worldWidth*bounds.height/bounds.width),rotationDegrees:0});}
+    else {const extent=Math.max(['Rectangle','Ellipse'].includes(cfg.boundary)?Math.hypot(cfg.boundaryWidth,cfg.boundaryHeight)/2:cfg.boundary==='None'?0:cfg.radius,...cfg.waves_list.map(r=>Math.hypot(r.x,r.y)),2);update_config({xCenter:0,yCenter:0,yHeight:extent*2.2*Math.max(1,bounds.height/bounds.width),rotationDegrees:0});}
 });
-canvas.addEventListener('wheel', event => {
+for(const surface of Object.values(canvases)) surface.addEventListener('wheel', event => {
     event.preventDefault(); const bounds = canvas.getBoundingClientRect();
     zoom(Math.exp(Math.max(-1, Math.min(1, event.deltaY * .001))), { x: event.clientX - bounds.left, y: event.clientY - bounds.top });
 }, { passive: false });
@@ -283,11 +433,11 @@ function gesture() {
     return { x: values.reduce((sum, p) => sum + p.x, 0) / values.length, y: values.reduce((sum, p) => sum + p.y, 0) / values.length,
         distance: values.length > 1 ? Math.hypot(values[0].x - values[1].x, values[0].y - values[1].y) : null };
 }
-canvas.addEventListener('pointerdown', event => {
+for(const surface of Object.values(canvases)) surface.addEventListener('pointerdown', event => {
     if (event.button !== 0) return;
     canvas.setPointerCapture(event.pointerId); pointers.set(event.pointerId, { x: event.clientX, y: event.clientY }); previousGesture = gesture();
 });
-canvas.addEventListener('pointermove', event => {
+for(const surface of Object.values(canvases)) surface.addEventListener('pointermove', event => {
     const bounds = canvas.getBoundingClientRect();
     const point = screen_to_world(event.clientX - bounds.left, event.clientY - bounds.top, bounds.width, bounds.height, config.get());
     $('coordinates').textContent = `x: ${point.x.toFixed(4)}  y: ${point.y.toFixed(4)}`; $('coordinates').hidden = false;
@@ -302,8 +452,8 @@ canvas.addEventListener('pointermove', event => {
     }
     previousGesture = next;
 });
-for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(name, event => { pointers.delete(event.pointerId); previousGesture = pointers.size ? gesture() : null; });
-canvas.addEventListener('pointerleave', () => { $('coordinates').hidden = true; });
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) for(const surface of Object.values(canvases)) surface.addEventListener(name, event => { pointers.delete(event.pointerId); previousGesture = pointers.size ? gesture() : null; });
+for(const surface of Object.values(canvases)) surface.addEventListener('pointerleave', () => { $('coordinates').hidden = true; });
 $('gotoButton').addEventListener('click', () => {
     const cfg = config.get(); $('gotoX').value = cfg.xCenter; $('gotoY').value = cfg.yCenter; $('gotoHeight').value = cfg.yHeight;
     $('gotoError').textContent = ''; open_dialog('gotoModal');
@@ -364,13 +514,14 @@ document.addEventListener('keydown', event => {
     if (event.key === 'Escape' && document.body.classList.contains('fullscreen-mode')) exit_fullscreen();
 });
 
+
 function download_blob(blob, filename) {
     const url = URL.createObjectURL(blob), link = document.createElement('a');
     link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 function share_url() {
-    const url = new URL('https://cymatics.art/'); url.searchParams.set('config', JSON.stringify(config.get())); return url.href;
+    const url = new URL('https://cymatics.art/'); url.searchParams.set('config', JSON.stringify(export_config(false))); return url.href;
 }
 const actions = {
     share() { $('shareURL').value = share_url(); open_dialog('shareModal'); },
@@ -463,7 +614,7 @@ function video_supported() {
 }
 
 function selected_video_plan() {
-    const plan = video_plan(config.get(), { width: Number($('saveWidth').value), height: Number($('saveHeight').value), fps: Number($('videoFps').value), cycles: Number($('videoCycles').value) });
+    const plan = video_plan({...config.get(),mode}, { width: Number($('saveWidth').value), height: Number($('saveHeight').value), fps: Number($('videoFps').value), cycles:Number($('videoCycles').value), frames: Number($('videoFrames').value), startFrame: Number($('videoStartFrame').value) });
     if ($('cropBoundary').checked && saveCropBounds) crop_view_config(config.get(), saveCropBounds, plan.width, plan.height, crop_margin());
     return plan;
 }
@@ -487,7 +638,7 @@ async function update_save_summary() {
         const [format] = await video_export_formats(plan);
         if (request !== videoSummaryRequest || $('saveType').value !== 'video') return;
         if (!format) throw new Error('No video encoder supports this resolution. Try a smaller size.');
-        $('videoSummary').textContent = `${format.label} · ${plan.width} × ${plan.height} · ${plan.duration.toFixed(2)} seconds · ${plan.totalFrames} frames${format.live ? ' · live recording' : ''}`;
+        $('videoSummary').textContent = `${format.label} · ${plan.width} × ${plan.height} · ${plan.duration.toFixed(2)} seconds · ${plan.totalFrames} frames${mode==='particles'?` · starting frame ${plan.startFrame}`:` · ${plan.cycles} phase cycle${plan.cycles===1?'':'s'}`}${format.live ? ' · live recording' : ''}`;
         $('saveImageButton').disabled = saveBusy;
         $('saveFilename').value = video_filename($('saveFilename').value, format.extension);
     } catch (error) {
@@ -515,10 +666,12 @@ function sync_save_mode(resetDimensions = false) {
     const video = $('saveType').value === 'video', format = supported_video_formats()[0];
     $('videoOptions').hidden = !video;
     sync_crop_margin();
-    $('videoFps').disabled = !video || saveBusy; $('videoCycles').disabled = !video || saveBusy;
+    for(const id of ['videoFps','videoFrames','videoStartFrame','videoCycles']) $(id).disabled=!video||saveBusy||(id==='videoCycles'?mode!=='continuous':id==='videoFrames'||id==='videoStartFrame'?mode!=='particles':false);
     $('saveJsonButton').hidden = video;
-    $('saveDescription').textContent = video ? 'Save an animation of complete phase cycles using the current resonators, boundary, colors, and view.' : 'Save a PNG with the complete configuration embedded. Open the image later to restore this pattern.';
-    $('saveViewHint').textContent = video ? 'Exports equally spaced phases through each complete cycle. Cropped videos use Background Color outside the shape.' : 'Exports the current view at the selected size. Animation is captured at its current phase.';
+    $('saveDescription').textContent=video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
+    $('saveViewHint').textContent=video?'Export uses a separate renderer and preserves the live simulation.':'Exports the selected mode at the chosen size; both modes are included for reopening.';
+    $('videoTimingHint').textContent=mode==='particles'?'Starting frame 1 is Step 0. Each output frame advances one cellular step; FPS sets playback speed.':'Phase cycles include equal steps around the full cycle without duplicating the endpoint.';
+    $('videoTimingHint').textContent+=' MP4 is preferred, with WebM as a fallback. Keep this tab visible while exporting.';
     $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : video ? 'Save video' : 'Save image';
     $('saveImageButton').disabled = saveBusy || (video && !video_supported());
     $('saveFilename').value = video_filename($('saveFilename').value, video ? (format?.extension || 'webm') : 'png');
@@ -529,7 +682,7 @@ function sync_save_mode(resetDimensions = false) {
 
 function set_save_busy(busy, video) {
     saveBusy = busy; $('saveForm').setAttribute('aria-busy', String(busy));
-    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoCycles', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton']) $(id).disabled = busy;
+    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoFrames', 'videoStartFrame', 'videoCycles', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton']) $(id).disabled = busy;
     $('videoProgress').hidden = !busy || !video;
     if (busy && video) { $('videoProgressBar').value = 0; $('videoProgressText').textContent = 'Starting video encoder…'; }
     sync_save_mode(false);
@@ -537,7 +690,7 @@ function set_save_busy(busy, video) {
 
 $('saveType').addEventListener('change', () => { $('saveError').textContent = ''; sync_save_mode(true); });
 $('videoResolution').addEventListener('change', apply_video_resolution);
-for (const id of ['videoFps', 'videoCycles']) $(id).addEventListener('input', update_save_summary);
+for (const id of ['videoFps', 'videoFrames', 'videoStartFrame', 'videoCycles']) $(id).addEventListener('input', update_save_summary);
 $('cancelVideoButton').addEventListener('click', () => videoController?.abort());
 $('saveModal').addEventListener('close', () => videoController?.abort());
 
@@ -547,65 +700,57 @@ $('copyShareButton').addEventListener('click', async () => {
     catch { $('shareURL').focus(); $('shareURL').select(); toast('Select and copy the link with ⌘C / Ctrl+C.'); }
 });
 $('downloadAppButton').addEventListener('click', () => {
-    const json = JSON.stringify(config.get()).replace(/</g, '\\u003c');
+    const json = JSON.stringify(export_config()).replace(/</g, '\\u003c');
     const html = offlineDocument.replace(/(<script id="savedConfig" type="application\/json">)[\s\S]*?(<\/script>)/, (_, start, end) => start + json + end);
     download_blob(new Blob([html], { type: 'text/html' }), `Cymatics.art_${APP_VERSION}.html`); toast('Downloaded an offline copy with this pattern.');
 });
-$('saveJsonButton').addEventListener('click', () => download_blob(new Blob([JSON.stringify(config.get(), null, 4)], { type: 'application/json' }), 'Cymatics.art.json'));
-$('saveForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (saveBusy) return;
-    const video = $('saveType').value === 'video';
-    $('saveError').textContent = '';
-    let exportRenderer;
+$('saveJsonButton').addEventListener('click', () => download_blob(new Blob([JSON.stringify(export_config(), null, 4)], { type: 'application/json' }), 'Cymatics.art.json'));
+
+$('saveForm').addEventListener('submit',async event=>{
+    event.preventDefault(); if(saveBusy||!renderer) return;
+    const video=$('saveType').value==='video'; $('saveError').textContent=''; let exportRenderer;
     try {
-        const width = Number($('saveWidth').value), height = Number($('saveHeight').value);
-        const plan = video ? selected_video_plan() : null;
-        if (![width, height].every(v => Number.isInteger(v) && v >= 1 && v <= 4096) || width * height > 12000000) throw new Error('Choose dimensions from 1 to 4096 px, up to 12 megapixels.');
-        set_save_busy(true, video);
-        const saveCanvas = document.createElement('canvas'); saveCanvas.width = width; saveCanvas.height = height;
-        const crop = $('cropBoundary').checked && saveCropBounds;
-        exportRenderer = create_renderer(saveCanvas, { transparentOutside: !video && !!crop });
-        let cfg = structuredClone(config.get());
-        const exportScene = scene;
-        if (crop) cfg = crop_view_config(cfg, saveCropBounds, width, height, crop_margin());
-        if (video) {
-            videoController = new AbortController();
-            $('videoPreview').replaceChildren(saveCanvas);
-            const result = await record_video({
-                canvas: saveCanvas, plan, signal: videoController.signal,
-                drawFrame(frame) { exportRenderer.draw({ ...cfg, phase: video_phase(cfg, frame, plan.framesPerCycle) }, exportScene); exportRenderer.gl.flush(); },
-                onFormat(format) { $('saveFilename').value = video_filename($('saveFilename').value, format.extension); },
-                onProgress({ frame, total }) {
-                    $('videoProgressBar').value = frame / total;
-                    $('videoProgressText').textContent = `Exporting · ${Math.round(frame / total * 100)}% · frame ${frame} / ${total}`;
-                }
+        const width=Number($('saveWidth').value),height=Number($('saveHeight').value),plan=video?selected_video_plan():null;
+        if(![width,height].every(v=>Number.isInteger(v)&&v>=1&&v<=4096)||width*height>12000000) throw new Error('Choose dimensions from 1 to 4096 px, up to 12 megapixels.');
+        set_save_busy(true,video);
+        const saved=export_mode(mode,!video), saveCanvas=document.createElement('canvas'); saveCanvas.width=width; saveCanvas.height=height;
+        const crop=$('cropBoundary').checked&&saveCropBounds;
+        exportRenderer=mode==='particles'?create_system(saveCanvas,{transparentOutside:!video&&!!crop}):create_renderer(saveCanvas,{transparentOutside:!video&&!!crop}); if(mode==='particles') exportRenderer.reset(saved,video?null:saved.snapshot);
+        const view=crop?crop_view_config(saved,saveCropBounds,width,height,crop_margin()):saved;
+        if(video) {
+            videoController=new AbortController(); $('videoPreview').replaceChildren(saveCanvas);
+            const signal=videoController.signal;
+            while(mode==='particles'&&exportRenderer.step<plan.startStep) {
+                signal.throwIfAborted();
+                if(document.hidden) throw new Error('Keep this tab visible while preparing video.');
+                exportRenderer.advance(Math.min(16,plan.startStep-exportRenderer.step));
+                $('videoProgressText').textContent=`Preparing starting frame ${plan.startFrame} · Step ${exportRenderer.step} / ${plan.startStep}`;
+                await new Promise(resolve=>setTimeout(resolve,0));
+            }
+            signal.throwIfAborted();
+            const result=await record_video({canvas:saveCanvas,plan,signal,
+                drawFrame(frame) { if(mode==='particles') { const target=plan.startStep+frame;if(exportRenderer.step<target)exportRenderer.advance(target-exportRenderer.step);exportRenderer.draw(view); } else exportRenderer.draw({...view,phase:video_phase(saved,frame,plan.framesPerCycle)},scene);exportRenderer.gl.flush(); },
+                onFormat(format) { $('saveFilename').value=video_filename($('saveFilename').value,format.extension); },
+                onProgress({frame,total}) { $('videoProgressBar').value=frame/total; $('videoProgressText').textContent=`Exporting · ${Math.round(frame/total*100)}% · frame ${frame} / ${total}`; }
             });
-            download_blob(result.blob, video_filename($('saveFilename').value, result.format.extension));
-            videoController = null;
-            $('saveModal').close(); toast(`Saved ${result.format.label} video.`);
+            download_blob(result.blob,video_filename($('saveFilename').value,result.format.extension)); videoController=null; $('saveModal').close(); toast(`Saved ${result.format.label} video.`);
         } else {
-            exportRenderer.draw(cfg, exportScene);
-            const png = await new Promise(resolve => saveCanvas.toBlob(resolve, 'image/png'));
-            if (!png) throw new Error('The browser could not export this image. Try a smaller size.');
-            const filename = $('saveFilename').value.trim() || 'Cymatics.art.png';
-            download_blob(await add_png_config(png, cfg), filename.toLowerCase().endsWith('.png') ? filename : filename + '.png');
-            $('saveModal').close(); toast('Saved image with embedded settings.');
+            exportRenderer.draw(view,scene);
+            const png=await new Promise(resolve=>saveCanvas.toBlob(resolve,'image/png')); if(!png) throw new Error('The browser could not export this image. Try a smaller size.');
+            const filename=$('saveFilename').value.trim()||'Cymatics.art.png';
+            download_blob(await add_png_config(png,export_config(true,view)),filename.toLowerCase().endsWith('.png')?filename:filename+'.png'); $('saveModal').close(); toast('Saved image with both modes and complete particle state.');
         }
-    } catch (error) {
-        if (error.name === 'AbortError') toast('Video export cancelled.');
-        else $('saveError').textContent = error.message;
-    } finally {
-        videoController = null; exportRenderer?.dispose(); $('videoPreview').replaceChildren(); set_save_busy(false, video);
-    }
+    } catch(error) { if(error.name==='AbortError') toast('Video export cancelled.'); else $('saveError').textContent=error.message; }
+    finally { videoController=null; exportRenderer?.dispose(); $('videoPreview').replaceChildren(); set_save_busy(false,video); }
 });
+
 async function open_file(file) {
     if (!file) return;
     $('openError').textContent = '';
     try {
         if (file.size > 50 * 1024 * 1024) throw new Error('Please choose a file smaller than 50 MB.');
         const candidate = file.name.toLowerCase().endsWith('.json') ? JSON.parse(await file.text()) : await read_png_config(file);
-        apply_config(candidate); $('openModal').close(); toast('Pattern restored.');
+        load_document(candidate); $('openModal').close(); toast('Pattern restored.');
     } catch (error) { $('openError').textContent = error.message; }
 }
 $('openFileInput').addEventListener('change', event => open_file(event.target.files[0]));
@@ -613,31 +758,39 @@ $('dropZone').addEventListener('dragover', event => { event.preventDefault(); $(
 $('dropZone').addEventListener('dragleave', () => $('dropZone').classList.remove('drag-over'));
 $('dropZone').addEventListener('drop', event => { event.preventDefault(); $('dropZone').classList.remove('drag-over'); open_file(event.dataTransfer.files[0]); });
 
-// Animation uses discrete phase values and elapsed time, independent of frame rate.
-let previousTime = null, elapsed = 0;
-function animate(time) {
-    const cfg = config.get();
-    if (previousTime !== null && cfg.phaseMode === 'animated' && !document.hidden && !document.querySelector('dialog[open]')) {
-        elapsed += Math.min(250, time - previousTime);
-        const count = Math.floor(elapsed * cfg.speed / 1000);
-        if (count > 0) {
-            elapsed -= count * 1000 / cfg.speed;
-            const step = Math.round(cfg.phase / TAU * cfg.steps);
-            update_config({ phase: phase_at_step(step + count, cfg.steps) });
-        }
-    } else elapsed = 0;
-    previousTime = time; requestAnimationFrame(animate);
-}
 
-try { renderer = create_renderer(canvas); } catch (error) { show_error(error); }
-canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); renderer = null; show_error(new Error('Graphics context lost. Waiting for the browser to restore it.')); });
-canvas.addEventListener('webglcontextrestored', () => { try { renderer = create_renderer(canvas); request_render(); } catch (error) { show_error(error); } });
+// A fixed step clock drives either discrete phase or cellular evolution.
+let previousTime=null,elapsed=0;
+function animate(time) {
+    const cfg=config.get(),playing=mode==='particles'?cfg.playing:cfg.phaseMode==='animated';
+    if(previousTime!==null&&renderer&&playing&&!restoring&&!document.hidden&&!document.querySelector('dialog[open]')) {
+        elapsed=Math.min(1000,elapsed+Math.min(250,time-previousTime));
+        const count=Math.min(8,Math.floor(elapsed*cfg.speed/1000));
+        if(count>0) {
+            elapsed-=count*1000/cfg.speed;
+            if(mode==='particles') renderer.advance(count);
+            else update_config({phase:phase_at_step(Math.round(cfg.phase/TAU*cfg.steps)+count,cfg.steps)});
+            request_render();
+        }
+    } else elapsed=0;
+    previousTime=time;requestAnimationFrame(animate);
+}
+for(const [key,surface] of Object.entries(canvases)) {
+    surface.addEventListener('webglcontextlost',event=>{
+        event.preventDefault();sessions[key].renderer=null;sessions[key].needsReset=true;
+        if(mode===key){renderer=null;restoreEpoch++;restoring=false;show_error(new Error('Graphics context lost. Waiting for it to restore.'));}
+    });
+    surface.addEventListener('webglcontextrestored',()=>{
+        if(mode!==key)return;
+        try{activate_mode(key);toast('Graphics restored. The simulation restarted.');}catch(error){show_error(error);}
+    });
+}
 try {
-    const params = new URLSearchParams(location.search), embedded = JSON.parse($('savedConfig').textContent);
-    const candidate = params.has('config') ? JSON.parse(params.get('config')) : embedded;
-    if (candidate) apply_config(candidate);
-} catch (error) { toast(`Could not restore settings: ${error.message}`); }
+    const params=new URLSearchParams(location.search),embedded=JSON.parse($('savedConfig').textContent);
+    const candidate=params.has('config')?JSON.parse(params.get('config')):embedded;
+    try {load_document(candidate);}catch(error){load_document(null);toast(`Could not restore settings: ${error.message}`);}
+} catch(error) {show_error(error);}
 config.subscribe(sync_ui);
-new ResizeObserver(() => { if (scene) update_position_preview(config.get()); }).observe($('resonatorCanvas'));
+new ResizeObserver(()=>{if(renderer&&scene)update_position_preview(config.get());}).observe($('resonatorCanvas'));
 new ResizeObserver(request_render).observe($('mainView'));
 requestAnimationFrame(animate);
