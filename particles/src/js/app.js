@@ -2,7 +2,7 @@
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
-import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, default_config, generate_sources, record_source_toggle, validate_config, validate_source, validate_point, circle_points, preset_kernel, resize_kernel,
+import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, default_config, generate_sources, record_source_toggle, validate_config, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
     rotated_sources, world_cell, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
 import { create_system } from './cellular_glsl.js';
 import { add_png_config, read_png_config } from './png.js';
@@ -12,11 +12,11 @@ $('appVersion').textContent = APP_VERSION;
 const offlineDocument = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
 const config = map(default_config());
 const canvas = $('mainCanvas');
-let renderer = null, scene = null, sceneKey = '', listKey = '', pointsKey = '', kernelKey = '', colorsKey = '';
+let renderer = null, scene = null, sceneKey = '', listKey = '', pointsKey = '', colorsKey = '';
 let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, frameRequested = false, toastTimer;
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
-const physicalKeys = ['waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellRule','kernelWidth','kernelHeight','custom_kernel','coupling','damping'];
+const physicalKeys = ['waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
 function apply_config(candidate, restore = false) {
     const next=validate_config(candidate);
@@ -143,24 +143,12 @@ function sync_ui(cfg) {
     }
     $('addPointButton').disabled=cfg.starting_points.length>=MAX_POINTS; $('editPointButton').disabled=$('removePointButton').disabled=!cfg.starting_points.length;
     $('customKernel').hidden=cfg.cellRule!=='Custom';
-    const nextKernelKey=JSON.stringify([cfg.kernelWidth,cfg.kernelHeight,cfg.custom_kernel]);
-    if(nextKernelKey!==kernelKey) {
-        kernelKey=nextKernelKey; $('kernelGrid').style.gridTemplateColumns=`repeat(${cfg.kernelWidth},70px)`;
-        const inputs=[];
-        for(let y=cfg.kernelHeight-1;y>=0;y--) for(let x=0;x<cfg.kernelWidth;x++) {
-            const i=y*cfg.kernelWidth+x, input=document.createElement('input'); input.type='number'; input.step='any'; input.min=-1000; input.max=1000; input.value=cfg.custom_kernel[i]; input.dataset.kernelIndex=i;
-            input.setAttribute('aria-label',`Kernel X ${x-Math.floor(cfg.kernelWidth/2)}, Y ${y-Math.floor(cfg.kernelHeight/2)}`);
-            if(x===Math.floor(cfg.kernelWidth/2)&&y===Math.floor(cfg.kernelHeight/2)) input.classList.add('kernel-center');
-            input.addEventListener('change',()=>{
-                try { if(input.value===''||!input.checkValidity()) throw new Error('Enter a kernel value from −1000 to 1000.'); const values=[...config.get().custom_kernel]; values[i]=Number(input.value); update_config({custom_kernel:values}); }
-                catch(error) { toast(error.message); input.value=config.get().custom_kernel[i]; }
-            }); inputs.push(input);
-        }
-        $('kernelGrid').replaceChildren(...inputs);
-    }
+    const hex=cfg.cellShape==='hexagon';
+    set_switch('cellShapeToggle',hex);$('squareKernelDimensions').hidden=hex;$('hexKernelDimensions').hidden=!hex;
+    $('kernelSummary').textContent=hex?`${1+3*cfg.kernelRadius*(cfg.kernelRadius+1)} hexagons · ${cfg.kernelRadius} neighbor ring${cfg.kernelRadius===1?'':'s'}`:`${cfg.kernelWidth} × ${cfg.kernelHeight} · ${cfg.kernelWidth*cfg.kernelHeight} cells`;
     $('ruleHint').textContent=cfg.cellRule==='Custom'?'Custom convolution; signed weights and an unbalanced center can amplify motion.':cfg.cellRule==='Gaussian diffusion'?'First-order diffusion smooths cell values. Other rules evolve displacement and velocity.':cfg.cellRule==='Mexican hat waves'?'Signed inner and outer rings create growing, textured interactions.':'Normalized neighbor coupling produces waves. A radial kernel reduces visible lattice directions.';
     if(renderer?.domain) {
-        const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} square cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
+        const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} ${d.cellShape==='hexagon'?'hexagonal':'square'} cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
         $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Finite grid with damped outer edges.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
         update_position_preview(cfg);
     }
@@ -187,7 +175,8 @@ for(const input of document.querySelectorAll('[data-config]')) {
         const patch={ [key]:value };
         if(['numResonators','distance','amplitude','frequency','phase_multiplier'].includes(key)) patch.waves_list=generate_sources({...cfg,...patch});
         if(key==='kernelWidth'||key==='kernelHeight') patch.custom_kernel=resize_kernel(cfg.custom_kernel,cfg.kernelWidth,cfg.kernelHeight,key==='kernelWidth'?value:cfg.kernelWidth,key==='kernelHeight'?value:cfg.kernelHeight);
-        if(key==='cellRule'&&value==='Custom'&&cfg.cellRule!=='Custom') patch.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight);
+        if(key==='kernelRadius') patch.custom_hex_kernel=resize_hex_kernel(cfg.custom_hex_kernel,cfg.kernelRadius,value);
+        if(key==='cellRule'&&value==='Custom'&&cfg.cellRule!=='Custom') { if(cfg.cellShape==='hexagon') patch.custom_hex_kernel=preset_hex_kernel(cfg.cellRule,cfg.kernelRadius); else patch.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight); }
         try { update_config(patch); } catch(error) { input.setCustomValidity(error.message); }
     }
     input.addEventListener('input',commit); input.addEventListener('change',()=>{ commit(); if(!input.checkValidity()||input.value==='') { toast(input.validationMessage||'A value is required.'); input.setCustomValidity(''); input.value=config.get()[input.dataset.config]; } });
@@ -195,6 +184,7 @@ for(const input of document.querySelectorAll('[data-config]')) {
 for(const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click',()=>update_config({[button.dataset.switch]:!config.get()[button.dataset.switch]}));
 $('playPauseButton').addEventListener('click',()=>update_config({playing:!config.get().playing}));
 $('modeToggle').addEventListener('click',()=>update_config({advanced:!config.get().advanced}));
+$('cellShapeToggle').addEventListener('click',()=>update_config({cellShape:config.get().cellShape==='hexagon'?'square':'hexagon'}));
 function restart() { restoreEpoch++; restoring=false; if(renderer) { apply_config({...config.get(),step:0,sourceStep:0,source_history:[]},true); request_render(); } }
 $('stepButton').addEventListener('click',()=>{ if(!renderer) return; restoreEpoch++; restoring=false; update_config({playing:false}); renderer.advance(); request_render(); });
 $('restartButton').addEventListener('click',restart); $('resetSimulationButton').addEventListener('click',restart);
@@ -234,6 +224,44 @@ for (const dialog of document.querySelectorAll('dialog')) {
     });
 }
 
+
+let kernelDraft=null;
+$('editKernelButton').addEventListener('click',()=>{
+    const cfg=config.get(),hex=cfg.cellShape==='hexagon';kernelDraft={shape:cfg.cellShape,values:[...kernel_values(cfg)]};
+    $('kernelTitle').textContent=hex?'Custom hexagonal kernel':'Custom square kernel';
+    const contentWidth=hex?(2*cfg.kernelRadius+1)*82-6:cfg.kernelWidth*75-5;
+    $('kernelModal').style.width=`min(${Math.max(540,Math.min(940,contentWidth+56))}px, calc(100vw - 40px))`;
+    $('kernelEditorHint').textContent=hex?`Radius ${cfg.kernelRadius} · ${kernelDraft.values.length} hexagons. Rows follow the hexagonal lattice; the center has coordinates Q 0, R 0.`:`${cfg.kernelWidth} × ${cfg.kernelHeight} cells. Rows run from positive Y at the top to negative Y at the bottom.`;
+    $('kernelError').textContent='';$('kernelGrid').classList.toggle('hexagonal',hex);$('kernelGrid').style.gridTemplateColumns=hex?'':`repeat(${cfg.kernelWidth},70px)`;
+    function input(index,a,b) {
+        const field=document.createElement('input');field.type='number';field.step='any';field.min=-1000;field.max=1000;field.required=true;field.value=kernelDraft.values[index];field.dataset.kernelIndex=index;
+        field.setAttribute('aria-label',hex?`Kernel Q ${a}, R ${b}`:`Kernel X ${a}, Y ${b}`);if(a===0&&b===0)field.classList.add('kernel-center');return field;
+    }
+    const nodes=[];
+    if(hex) {
+        const cells=hex_kernel_cells(cfg.kernelRadius);
+        for(let r=cfg.kernelRadius;r>=-cfg.kernelRadius;r--) {
+            const row=document.createElement('div');row.className='hex-kernel-row';
+            for(const p of cells.filter(p=>p.r===r)) {
+                const cell=document.createElement('div');cell.className='hex-kernel-cell'+(p.q===0&&p.r===0?' kernel-center':'');
+                const inner=document.createElement('label');inner.className='hex-kernel-inner';inner.append(input(p.index,p.q,p.r));cell.append(inner);row.append(cell);
+            }
+            nodes.push(row);
+        }
+    } else for(let y=cfg.kernelHeight-1;y>=0;y--)for(let x=0;x<cfg.kernelWidth;x++)nodes.push(input(y*cfg.kernelWidth+x,x-Math.floor(cfg.kernelWidth/2),y-Math.floor(cfg.kernelHeight/2)));
+    $('kernelGrid').replaceChildren(...nodes);open_dialog('kernelModal');
+    const scroll=$('kernelScroll');scroll.scrollLeft=Math.max(0,(scroll.scrollWidth-scroll.clientWidth)/2);scroll.scrollTop=Math.max(0,(scroll.scrollHeight-scroll.clientHeight)/2);
+});
+$('kernelForm').addEventListener('submit',event=>{
+    event.preventDefault();
+    try {
+        if(!kernelDraft) return;
+        const values=[...kernelDraft.values];
+        for(const field of $('kernelGrid').querySelectorAll('input')) {if(field.value===''||!field.checkValidity())throw new Error('Enter a value from −1000 to 1000 in every cell.');values[Number(field.dataset.kernelIndex)]=Number(field.value);}
+        update_config(kernelDraft.shape==='hexagon'?{custom_hex_kernel:values}:{custom_kernel:values});$('kernelModal').close();
+    }catch(error){$('kernelError').textContent=error.message;}
+});
+$('kernelModal').addEventListener('close',()=>{kernelDraft=null;});
 
 function edit_resonator(index=null) {
     editIndex=index; const r=index===null?{x:0,y:0,amplitude:1,frequency:2,phase_multiplier:-1,phase_offset:0}:config.get().waves_list[index];
@@ -292,7 +320,7 @@ $('zoomOutButton').addEventListener('click', () => zoom(1.5));
 $('homeButton').addEventListener('click',()=>{
     if(!renderer) return;
     const d=renderer.domain,bounds=canvas.getBoundingClientRect();
-    update_config({xCenter:0,yCenter:0,yHeight:1.08*Math.max(d.height*d.cellSize,d.width*d.cellSize*bounds.height/bounds.width),rotationDegrees:0});
+    update_config({xCenter:0,yCenter:0,yHeight:1.08*Math.max(d.worldHeight,d.worldWidth*bounds.height/bounds.width),rotationDegrees:0});
 });
 canvas.addEventListener('wheel', event => {
     event.preventDefault(); const bounds = canvas.getBoundingClientRect();

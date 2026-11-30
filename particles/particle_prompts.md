@@ -72,17 +72,19 @@ Make the following changes to the cymatics.art/particle app:
 * In the save menu, add a starting frame option (which defaults to 1).
 
 
-## Prompt 3 (executed on ChatGPT Sol 6.1 on 2026-11-28)
+## Prompt 3 (executed on ChatGPT Sol 6.1 on 2026-11-29)
 
 Add Pentagram and Hexagram as boundary shapes. Remove the upper bound on grid size.
 
 
-## Prompt 4 (executed on ChatGPT Sol 6.1 on 2026-11-28)
+## Prompt 4 (executed on ChatGPT Sol 6.1 on 2026-11-29)
 
 Add a hexagonal grid/cell setting. In the UI, this should Create a slider called Cell Shape that can be either square (default) or hexagon. If hexagonal, then instead of having a kernel width and height, it should instead have a radius, which is the number of hexagons in the kernel, where 1 is a radius of one (which results in 7 hexagons in the kernel - the center one and its neighbors). The custom kernel editor should be replaced with a button that opens a modal to enter the kernel values (both for square and hexagon mode). Make sure to arrange the kernel input fields in a hexagonal grid for the kernel definition.
 
 
 TODO:
+* Add ellipse as a boundary shape
+* Modify wave sources logic so the list always shows, but so the user can Add Circle of Sources, which pops up a modal that lets users elect Number of Sources, distance from center, etc.
 * In the save menu, add logic to find a seamless loop if one can be found, this would set the starting frame and number of frames.
 * Add the ability to draw additional boundaries.
 * Ability to draw by hand?

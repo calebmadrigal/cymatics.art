@@ -8,7 +8,7 @@ const {execFileSync}=require('node:child_process');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
     const root=path.resolve(__dirname,'..'),{default_config}=await import(pathToFileURL(root+'/src/js/cellular.js'));
-    const cfg={...default_config(),playing:false,advanced:true,boundary:'None',gridWidth:32,gridHeight:32,sourceRadius:0,coupling:0,damping:0,smoothing:0,colorMap:'gray',reverseColor:false,yHeight:25.6,waves_list:[{x:0,y:0,amplitude:1,frequency:0,phase_multiplier:0,phase_offset:Math.PI/2,waveform:'sine'}]};
+    const cfg={...default_config(),cellShape:process.env.CELL_SHAPE||'square',playing:false,advanced:true,boundary:'None',gridWidth:32,gridHeight:32,sourceRadius:0,coupling:0,damping:0,smoothing:0,colorMap:'gray',reverseColor:false,yHeight:25.6,waves_list:[{x:0,y:0,amplitude:1,frequency:0,phase_multiplier:0,phase_offset:Math.PI/2,waveform:'sine'}]};
     const output=await fs.mkdtemp(path.join(os.tmpdir(),'particle-start-frame-'));
     const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     try {
@@ -28,7 +28,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             const meta=JSON.parse(execFileSync(process.env.FFPROBE_PATH||'/opt/homebrew/bin/ffprobe',['-v','error','-count_frames','-show_streams','-show_format','-of','json',file],{encoding:'utf8'}));
             assert.equal(Number(meta.streams[0].nb_read_frames),4);assert.ok(Math.abs(Number(meta.streams[0].duration||meta.format.duration)-.4)<.1);
             const frames=execFileSync(process.env.FFMPEG_PATH||'/opt/homebrew/bin/ffmpeg',['-v','error','-i',file,'-frames:v','4','-f','rawvideo','-pix_fmt','rgb24','pipe:1']);
-            const offset=(62*128+66)*3;
+            const offset=cfg.cellShape==='hexagon'?(64*128+64)*3:(62*128+66)*3;
             for(let frame=0;frame<4;frame++){
                 const step=start-1+frame,value=Math.min(1,.8*.8*.12*step*(step+1)/2),expected=Math.round(value*255),i=frame*128*128*3+offset;
                 assert.ok(Math.abs(frames[i]-expected)<=12,`Starting frame ${start}, output ${frame}: got ${frames[i]}, expected ${expected} at Step ${step}`);

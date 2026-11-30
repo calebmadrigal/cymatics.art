@@ -1,6 +1,6 @@
 // GPU cellular automaton: ping-pong floating-point displacement/velocity textures.
 import { getMatplotlibColormap } from './ga_color.js';
-import { grid_domain, initial_state, kernel_weights, rotated_sources, source_drive, source_playing_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
+import { grid_domain, initial_state, kernel_weights, kernel_dimensions, rotated_sources, source_drive, source_playing_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
 const VERTEX = `#version 300 es
 void main() { vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.-1.,0.,1.); }`;
 const COMMON = `
@@ -11,11 +11,32 @@ uniform highp sampler2D uDomain;
 uniform ivec2 uSize;
 uniform vec2 uOrigin;
 uniform float uCell;
+uniform float uRowStep;
+uniform bool uHex;
 uniform int uWallCount;
 uniform vec3 uWalls[128];
 uniform bool uConcave;
 uniform vec4 uStarEdges[12];
-vec2 world(ivec2 p) { return uOrigin+(vec2(p)+.5)*uCell; }
+int half_row(int row) { return int(floor(float(row)*.5)); }
+ivec2 axial_cell(ivec2 qr) { return ivec2(qr.x+half_row(qr.y),qr.y); }
+vec2 world(ivec2 p) {
+    return uOrigin+(vec2(p)+vec2(.5+(uHex?.5*float(p.y&1):0.),.5))*vec2(uCell,uRowStep);
+}
+vec2 axial_position(vec2 p) {
+    vec2 cell=(p-uOrigin)/vec2(uCell,uRowStep)-.5;
+    return vec2(cell.x-cell.y*.5,cell.y);
+}
+ivec2 cell_at(vec2 p) {
+    if(!uHex)return ivec2(floor((p-uOrigin)/uCell));
+    vec2 qr=axial_position(p);float s=-qr.x-qr.y;
+    vec3 rounded=floor(vec3(qr,s)+.5),error=abs(rounded-vec3(qr,s));
+    if(error.x>error.y&&error.x>error.z)rounded.x=-rounded.y-rounded.z;
+    else if(error.y>error.z)rounded.y=-rounded.x-rounded.z;
+    return axial_cell(ivec2(rounded.xy));
+}
+ivec2 kernel_neighbor(ivec2 p,ivec2 delta) {
+    return p+delta+ivec2(uHex?half_row(p.y+delta.y)-half_row(p.y):0,0);
+}
 bool in_grid(ivec2 p) { return all(greaterThanEqual(p,ivec2(0)))&&all(lessThan(p,uSize)); }
 float active_cell(ivec2 p) { return in_grid(p)?texelFetch(uDomain,p,0).r:0.; }
 float cross2(vec2 a,vec2 b) { return a.x*b.y-a.y*b.x; }
@@ -66,7 +87,7 @@ float sample_star(ivec2 p,float self) {
         point-=2.*dot(point-uStarEdges[hit].xy,normal)*normal;
         from=intersection-uCell*1.e-4*normal; gain*=uGain;
     }
-    ivec2 mapped=ivec2(floor((point-uOrigin)/uCell));
+    ivec2 mapped=cell_at(point);
     if(!in_grid(mapped)) return 0.;
     return (active_cell(mapped)>.5?texelFetch(uState,mapped,0).r:self)*gain;
 }
@@ -85,7 +106,7 @@ float sample_cell(ivec2 p,float self) {
         if(distance<=1.e-7) break;
         q-=2.*distance*normal; gain*=uGain;
     }
-    ivec2 mapped=ivec2(floor((q-uOrigin)/uCell));
+    ivec2 mapped=cell_at(q);
     if(!in_grid(mapped)) return 0.;
     return (active_cell(mapped)>.5?texelFetch(uState,mapped,0).r:self)*gain;
 }
@@ -99,14 +120,14 @@ void main() {
         for(int x=0;x<15;x++) {
             if(x>=uKernelSize.x) break;
             float w=texelFetch(uKernel,ivec2(x,y),0).r;
-            if(w!=0.) lap+=w*sample_cell(p+ivec2(x,y)-uKernelSize/2,current.r);
+            if(w!=0.) lap+=w*sample_cell(kernel_neighbor(p,ivec2(x,y)-uKernelSize/2),current.r);
         }
     }
     float force=0.;
     for(int i=0;i<32;i++) {
         if(i>=uSourceCount) break;
-        vec2 delta=vec2(p)-uSources[i].xy;
-        if(uSourceRadius==0.) { if(all(equal(p,ivec2(floor(uSources[i].xy+.5))))) force+=uSources[i].z; }
+        vec2 delta=(world(p)-uSources[i].xy)/uCell;
+        if(uSourceRadius==0.) { if(all(equal(p,cell_at(uSources[i].xy)))) force+=uSources[i].z; }
         else { float d2=dot(delta,delta); if(d2<=9.*uSourceRadius*uSourceRadius) force+=uSources[i].z*exp(-d2/(2.*uSourceRadius*uSourceRadius)); }
     }
     float loss=.45*max(pow(max(0.,1.-info.b/6.),2.),(1.-min(1.,uGain))*pow(max(0.,1.-info.g/6.),2.));
@@ -132,10 +153,15 @@ void main() {
     float c=cos(uRotation),s=sin(uRotation);
     vec2 p=uCenter+mat2(c,s,-s,c)*pixel;
     vec2 cell=(p-uOrigin)/uCell-.5;
-    ivec2 nearCell=ivec2(floor(cell+.5));
+    ivec2 nearCell=cell_at(p);
     if(!in_grid(nearCell)||outside_distance(p)>1.e-6) { result=vec4(uBackground,uTransparent?0.:1.); return; }
     ivec2 a=ivec2(floor(cell)); vec2 f=fract(cell);
     float bilinear=mix(mix(value_at(a),value_at(a+ivec2(1,0)),f.x),mix(value_at(a+ivec2(0,1)),value_at(a+ivec2(1,1)),f.x),f.y);
+    if(uHex) {
+        vec2 qr=axial_position(p),f=fract(qr);ivec2 a=ivec2(floor(qr));
+        if(f.x+f.y<=1.)bilinear=(1.-f.x-f.y)*value_at(axial_cell(a))+f.x*value_at(axial_cell(a+ivec2(1,0)))+f.y*value_at(axial_cell(a+ivec2(0,1)));
+        else bilinear=(f.x+f.y-1.)*value_at(axial_cell(a+ivec2(1,1)))+(1.-f.y)*value_at(axial_cell(a+ivec2(1,0)))+(1.-f.x)*value_at(axial_cell(a+ivec2(0,1)));
+    }
     float value=abs(mix(value_at(nearCell),bilinear,uSmoothing));
     float power=mix(1.,.2,uSmoothing), lo=pow(uRange.x,power), hi=pow(uRange.y,power);
     float t=clamp((pow(value,power)-lo)/max(1.e-8,hi-lo),0.,1.);
@@ -150,7 +176,7 @@ function program(gl,fragment) {
     });
     const p=gl.createProgram(); shaders.forEach(s=>gl.attachShader(p,s)); gl.linkProgram(p); shaders.forEach(s=>gl.deleteShader(s));
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const names=['State','Domain','Size','Origin','Cell','WallCount','Walls','Concave','StarEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Transparent'];
+    const names=['State','Domain','Size','Origin','Cell','RowStep','Hex','WallCount','Walls','Concave','StarEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Transparent'];
     const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Walls','Sources','StarEdges'].includes(name)?'[0]':''));
     return { id:p,uniforms };
 }
@@ -170,7 +196,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         const u=p.uniforms; gl.useProgram(p.id); gl.bindVertexArray(vao);
         bind(0,textures[current]); bind(1,domainTexture);
         gl.uniform1i(u.State,0); gl.uniform1i(u.Domain,1); gl.uniform2i(u.Size,domain.width,domain.height);
-        gl.uniform2f(u.Origin,domain.minX,domain.minY); gl.uniform1f(u.Cell,domain.cellSize);
+        gl.uniform2f(u.Origin,domain.minX,domain.minY); gl.uniform1f(u.Cell,domain.cellSize);gl.uniform1f(u.RowStep,domain.rowStep);gl.uniform1i(u.Hex,domain.cellShape==='hexagon');
         gl.uniform1i(u.WallCount,domain.walls.length);
         gl.uniform1i(u.Concave,!!domain.geometry.concave);
         const edges=new Float32Array(12*4);
@@ -214,7 +240,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
                 const state=snapshot?decode_snapshot(snapshot):initial_state(next,nextDomain);
                 for(const texture of nextTextures) {bind(0,texture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nextDomain.width,nextDomain.height,gl.RGBA,gl.FLOAT,state);}
                 bind(1,nextDomainTexture);gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,nextDomain.width,nextDomain.height,gl.RGBA,gl.FLOAT,nextDomain.info);
-                nextKernelTexture=gl.createTexture();bind(2,nextKernelTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,next.kernelWidth,next.kernelHeight,0,gl.RED,gl.FLOAT,kernel_weights(next));
+                const dimensions=kernel_dimensions(next);nextKernelTexture=gl.createTexture();bind(2,nextKernelTexture);gl.texImage2D(gl.TEXTURE_2D,0,gl.R32F,dimensions.width,dimensions.height,0,gl.RED,gl.FLOAT,kernel_weights(next));
                 if(gl.getError()!==gl.NO_ERROR) throw new Error('The graphics device could not allocate this simulation. Try a smaller grid.');
             } catch(error) {
                 nextTextures.forEach(t=>gl.deleteTexture(t));nextBuffers.forEach(b=>gl.deleteFramebuffer(b));
@@ -228,7 +254,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
             gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         },
         advance(count=1) {
-            const u=common(stepProgram); bind(2,kernelTexture); gl.uniform1i(u.Kernel,2); gl.uniform2i(u.KernelSize,cfg.kernelWidth,cfg.kernelHeight);
+            const u=common(stepProgram),dimensions=kernel_dimensions(cfg);bind(2,kernelTexture);gl.uniform1i(u.Kernel,2);gl.uniform2i(u.KernelSize,dimensions.width,dimensions.height);
             gl.uniform1f(u.SourceRadius,cfg.sourceRadius); gl.uniform1f(u.Gain,Math.min(cfg.reflectionPower/100,10000));
             gl.uniform1f(u.Coupling,cfg.coupling); gl.uniform1f(u.Damping,cfg.damping); gl.uniform1i(u.Diffusion,cfg.cellRule==='Gaussian diffusion');
             const sources=rotated_sources(cfg).filter(r=>{ const c=world_cell(r,domain),i=cell_index(c.x,c.y,domain); return i>=0&&domain.mask[i]; });
@@ -237,7 +263,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
                 const active=source_playing_at(cfg,step);
                 gl.uniform1i(u.SourceCount,active?sources.length:0);
                 const data=new Float32Array(32*4);
-                sources.forEach((r,i)=>data.set([(r.x-domain.minX)/domain.cellSize-.5,(r.y-domain.minY)/domain.cellSize-.5,source_drive(r,sourceStep+1,cfg),0],i*4));
+                sources.forEach((r,i)=>data.set([r.x,r.y,source_drive(r,sourceStep+1,cfg),0],i*4));
                 gl.uniform4fv(u.Sources,data); bind(0,textures[current]); gl.bindFramebuffer(gl.FRAMEBUFFER,buffers[1-current]); gl.drawArrays(gl.TRIANGLES,0,3);
                 current=1-current; step++; if(active) sourceStep++;
             }

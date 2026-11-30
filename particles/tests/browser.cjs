@@ -55,6 +55,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
             {...fixture,boundary:'Circle',cellRule:'Gaussian diffusion'},
             {...fixture,boundary:'Pentagram',boundaryRotationDegrees:17},
             {...fixture,boundary:'Hexagram',boundaryRotationDegrees:23,reflectionPower:50},
+            {...fixture,cellShape:'hexagon',boundary:'None'},
+            {...fixture,cellShape:'hexagon',boundary:'Pentagram',boundaryRotationDegrees:19},
             {...fixture,boundary:'Square',cellRule:'Custom',kernelWidth:9,kernelHeight:3,custom_kernel:[0,0,0,0,0,0,0,0,0,0,0,0,1,-2,1,0,0,0,0,0,0,0,0,0,0,0,0]}
         ];
         for(const cfg of cases) {
@@ -85,7 +87,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         await page.locator('#addCircleButton').click();await field('circleCount',12);await field('circleRadius',1.5);await field('circleValue',.75);await page.locator('#circleForm .primary').click();assert.equal(await page.locator('#startingPointsList option').count(),13);
         await page.locator('#removePointButton').click();assert.equal(await page.locator('#startingPointsList option').count(),12);
         assert.equal(await page.locator('#cellRule option').last().textContent(),'Custom');await page.locator('#cellRule').selectOption('Custom');await field('kernelWidth',9);await field('kernelHeight',3);
-        assert.equal(await page.locator('#kernelGrid input').count(),27);const coefficient=page.locator('#kernelGrid input').first();await coefficient.fill('.25');await coefficient.press('Tab');
+        await page.locator('#editKernelButton').click();assert.equal(await page.locator('#kernelGrid input').count(),27);const coefficient=page.locator('#kernelGrid input').first();await coefficient.fill('.25');await coefficient.press('Tab');await page.locator('#kernelForm .primary').click();
         let state=await snapshot();assert.equal(state.custom_kernel[18],.25);assert.equal(state.starting_points.length,12);assert.equal(state.step,0);assert.equal(state.waves_list[0].waveform,'sine');
         await page.locator('#cellRule').selectOption('Circular ripples');await field('kernelWidth',5);await field('kernelHeight',5);await field('reflectionPower',100);
         for(let i=0;i<5;i++){await page.locator('#stepButton').click();await waitStep(i+1);}assert.equal(await step(),5);
@@ -118,7 +120,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         await page.locator('#fullscreenButton').click();assert.equal(await page.locator('header').isVisible(),false);assert.equal(await page.locator('#controlPanel').isVisible(),false);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.body.classList.contains('fullscreen-mode'));
         await page.locator('#showHelpButton').click();assert.equal(await page.locator('#helpTitle').textContent(),'Cymatics.art/Particles');assert.equal(await page.locator('#appVersion').textContent(),'1.0.0');assert.equal(await page.locator('#helpModal a[href="https://cymatics.art/particles/"]').count(),1);await page.screenshot({path:path.join(output,'help-desktop.png')});await close('helpModal');
         await page.locator('#cellRule').selectOption('Custom');
-        await page.setViewportSize({width:390,height:844});await page.locator('#kernelGrid').scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);await page.screenshot({path:path.join(output,'mobile-kernel.png')});
+        await page.setViewportSize({width:390,height:844});await page.locator('#editKernelButton').click();await page.locator('#kernelGrid').scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390);await page.screenshot({path:path.join(output,'mobile-kernel.png')});await close('kernelModal');
         await page.locator('#hideControlPanelButton').click();await page.waitForFunction(()=>getComputedStyle(document.getElementById('controlPanel')).visibility==='hidden');await page.locator('#openControlPanelButton').click();await page.locator('#mobileMenuButton').click();await page.locator('#showHelpButton').click();await page.screenshot({path:path.join(output,'help-mobile.png')});await close('helpModal');
         await page.setViewportSize({width:1280,height:900});await page.locator('#resonatorCanvas').scrollIntoViewIfNeeded();await page.locator('#playPauseButton').click();await page.waitForFunction(()=>Number(document.getElementById('renderStatus').textContent.split(': ')[1])>30);await page.locator('#playPauseButton').click();await page.screenshot({path:path.join(output,'particles-desktop.png')});
         assert.deepEqual(errors,[]);console.log('PASS fullscreen/Escape, mobile sidebar, scrollable custom kernel and rewritten Help');console.log('Artifacts:',output);
