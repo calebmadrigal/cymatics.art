@@ -4,6 +4,7 @@ import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
 import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
     rotated_sources, world_cell, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
+import { find_particle_loop } from './loops.js';
 import { create_system } from './cellular_glsl.js';
 import { default_config as continuous_defaults, validate_resonator, config_with_patch, build_sources, rotated_resonators, inside_boundary, reflection_limit, phase_at_step, BOUNDARIES as CONTINUOUS_BOUNDARIES } from './cymatics.js';
 import { BOUNDARIES as PARTICLE_BOUNDARIES } from './cellular.js';
@@ -26,6 +27,7 @@ function make_sessions(doc) {
 let renderer = null, scene = null, sceneKey = '', listKey = '', pointsKey = '', colorsKey = '';
 let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, frameRequested = false, toastTimer;
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null;
+let loopBusy=false,loopController=null,loopSession=null,appliedLoop=null,loopPreviewFrame=null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
 const physicalKeys = ['waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
@@ -138,7 +140,7 @@ function update_position_preview(cfg) {
     ctx.fillStyle = '#f3f4f6'; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = '#d1d5db'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
-    ctx.strokeStyle = '#6b7280'; ctx.fillStyle = '#e5e7eb80'; ctx.lineWidth = 2;
+    ctx.strokeStyle = cfg.boundaryBorderColor; ctx.fillStyle = '#e5e7eb80'; ctx.lineWidth = Math.min(cfg.boundaryBorderWidth,1e6) / displayScale;
     ctx.beginPath();
     if (scene.geometry.kind === 2) {
         const n = scene.geometry.normal, t = { x: -n.y, y: n.x };
@@ -150,7 +152,7 @@ function update_position_preview(cfg) {
         scene.geometry.vertices.forEach((p, i) => i === 0 ? ctx.moveTo(...xy(p)) : ctx.lineTo(...xy(p)));
         ctx.closePath(); ctx.fill();
     }
-    ctx.stroke();
+    if(cfg.boundaryBorderWidth>0) ctx.stroke();
     let outside = 0;
     (mode==='particles'?rotated_sources(cfg):rotated_resonators(cfg)).forEach((r, i) => {
         const [x, y] = xy(r), isInside = (() => { if(mode==='continuous') return inside_boundary(r,scene.geometry,cfg.radius); const c=world_cell(r,renderer.domain),i=cell_index(c.x,c.y,renderer.domain); return i>=0&&renderer.domain.mask[i]; })();
@@ -526,6 +528,7 @@ function share_url() {
 const actions = {
     share() { $('shareURL').value = share_url(); open_dialog('shareModal'); },
     save() {
+        clear_loop_search();
         const cfg = config.get();
         saveCropBounds = boundary_view_bounds(cfg, scene.geometry);
         const available = boundary_fully_visible(cfg, canvas.width, canvas.height, saveCropBounds);
@@ -547,7 +550,7 @@ function crop_margin() {
 function sync_crop_margin() {
     const active = $('cropBoundary').checked && !!saveCropBounds;
     $('cropMarginOptions').hidden = !active;
-    $('cropMargin').disabled = !active || saveBusy;
+    $('cropMargin').disabled = !active || saveBusy || loopBusy;
     $('cropMarginHint').textContent = $('saveType').value === 'video' ? 'Background pixels on each side, included in the video width and height.' : 'Transparent pixels on each side, included in the image width and height.';
 }
 
@@ -623,7 +626,7 @@ async function update_save_summary() {
     const request = ++videoSummaryRequest;
     const cropValid = validate_crop_margin();
     if ($('saveType').value !== 'video') {
-        $('saveImageButton').disabled = saveBusy || !cropValid;
+        $('saveImageButton').disabled = saveBusy || loopBusy || !cropValid;
         return;
     }
     $('saveImageButton').disabled = true;
@@ -639,7 +642,7 @@ async function update_save_summary() {
         if (request !== videoSummaryRequest || $('saveType').value !== 'video') return;
         if (!format) throw new Error('No video encoder supports this resolution. Try a smaller size.');
         $('videoSummary').textContent = `${format.label} · ${plan.width} × ${plan.height} · ${plan.duration.toFixed(2)} seconds · ${plan.totalFrames} frames${mode==='particles'?` · starting frame ${plan.startFrame}`:` · ${plan.cycles} phase cycle${plan.cycles===1?'':'s'}`}${format.live ? ' · live recording' : ''}`;
-        $('saveImageButton').disabled = saveBusy;
+        $('saveImageButton').disabled = saveBusy || loopBusy;
         $('saveFilename').value = video_filename($('saveFilename').value, format.extension);
     } catch (error) {
         if (request === videoSummaryRequest) $('videoSummary').textContent = error.message;
@@ -665,15 +668,19 @@ function apply_video_resolution() {
 function sync_save_mode(resetDimensions = false) {
     const video = $('saveType').value === 'video', format = supported_video_formats()[0];
     $('videoOptions').hidden = !video;
+    $('loopFinder').hidden=!video||mode!=='particles';
+    for(const field of $('loopSearchSettings').querySelectorAll('input,select')) field.disabled=!video||mode!=='particles'||saveBusy||loopBusy;
+    $('findLoopButton').disabled=saveBusy||loopBusy;
+    $('useLoopButton').disabled=saveBusy||loopBusy;
     sync_crop_margin();
-    for(const id of ['videoFps','videoFrames','videoStartFrame','videoCycles']) $(id).disabled=!video||saveBusy||(id==='videoCycles'?mode!=='continuous':id==='videoFrames'||id==='videoStartFrame'?mode!=='particles':false);
+    for(const id of ['videoFps','videoFrames','videoStartFrame','videoCycles']) $(id).disabled=!video||saveBusy||loopBusy||(id==='videoCycles'?mode!=='continuous':id==='videoFrames'||id==='videoStartFrame'?mode!=='particles':false);
     $('saveJsonButton').hidden = video;
     $('saveDescription').textContent=video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
     $('saveViewHint').textContent=video?'Export uses a separate renderer and preserves the live simulation.':'Exports the selected mode at the chosen size; both modes are included for reopening.';
     $('videoTimingHint').textContent=mode==='particles'?'Starting frame 1 is Step 0. Each output frame advances one cellular step; FPS sets playback speed.':'Phase cycles include equal steps around the full cycle without duplicating the endpoint.';
     $('videoTimingHint').textContent+=' MP4 is preferred, with WebM as a fallback. Keep this tab visible while exporting.';
     $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : video ? 'Save video' : 'Save image';
-    $('saveImageButton').disabled = saveBusy || (video && !video_supported());
+    $('saveImageButton').disabled = saveBusy || loopBusy || (video && !video_supported());
     $('saveFilename').value = video_filename($('saveFilename').value, video ? (format?.extension || 'webm') : 'png');
     for (const id of ['saveWidth', 'saveHeight']) { $(id).min = video ? '2' : '1'; $(id).step = video ? '2' : '1'; }
     if (resetDimensions) { set_save_dimensions(); if (video) apply_video_resolution(); }
@@ -682,7 +689,7 @@ function sync_save_mode(resetDimensions = false) {
 
 function set_save_busy(busy, video) {
     saveBusy = busy; $('saveForm').setAttribute('aria-busy', String(busy));
-    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoFrames', 'videoStartFrame', 'videoCycles', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton']) $(id).disabled = busy;
+    for (const id of ['saveType', 'videoResolution', 'videoFps', 'videoFrames', 'videoStartFrame', 'videoCycles', 'saveWidth', 'saveHeight', 'saveFilename', 'cropBoundary', 'cropMargin', 'saveJsonButton', 'loopLockColors']) $(id).disabled = busy;
     $('videoProgress').hidden = !busy || !video;
     if (busy && video) { $('videoProgressBar').value = 0; $('videoProgressText').textContent = 'Starting video encoder…'; }
     sync_save_mode(false);
@@ -692,7 +699,80 @@ $('saveType').addEventListener('change', () => { $('saveError').textContent = ''
 $('videoResolution').addEventListener('change', apply_video_resolution);
 for (const id of ['videoFps', 'videoFrames', 'videoStartFrame', 'videoCycles']) $(id).addEventListener('input', update_save_summary);
 $('cancelVideoButton').addEventListener('click', () => videoController?.abort());
-$('saveModal').addEventListener('close', () => videoController?.abort());
+$('saveModal').addEventListener('close', () => {videoController?.abort();clear_loop_search();});
+
+function loop_key(){const cfg=export_mode('particles',false);delete cfg.step;delete cfg.sourceStep;return JSON.stringify([cfg,$('saveWidth').value,$('saveHeight').value,$('cropBoundary').checked,$('cropMargin').value]);}
+function applied_loop_valid(){return mode==='particles'&&appliedLoop&&appliedLoop.key===loop_key()&&Number($('videoStartFrame').value)===appliedLoop.startFrame&&Number($('videoFrames').value)===appliedLoop.frames;}
+function stop_loop_preview(){if(loopPreviewFrame!==null)cancelAnimationFrame(loopPreviewFrame);loopPreviewFrame=null;}
+function clear_loop_search(){
+    loopController?.abort();stop_loop_preview();loopSession?.system.dispose();loopSession=null;appliedLoop=null;
+    $('loopResult').hidden=true;$('loopPreview').replaceChildren();$('loopStatus').textContent='';
+}
+function set_loop_busy(busy){
+    loopBusy=busy;$('loopFinder').setAttribute('aria-busy',String(busy));$('loopSearchProgress').hidden=!busy;
+    for(const id of ['saveType','videoResolution','videoFps','videoFrames','videoStartFrame','saveWidth','saveHeight','saveFilename','cropBoundary','cropMargin','saveJsonButton'])$(id).disabled=busy;
+    sync_save_mode(false);
+}
+function update_loop_summary(){
+    if(!loopSession)return;const fps=Number($('videoFps').value)||30;
+    $('loopResultSummary').textContent=`Verified loop · starting frame ${loopSession.startFrame.toLocaleString()} · ${loopSession.frames.toLocaleString()} frames · ${(loopSession.frames/fps).toFixed(2)} seconds · cycle difference ${(loopSession.error*100).toPrecision(2)}%.`;
+}
+function preview_loop(){
+    stop_loop_preview();const session=loopSession;if(!session)return;
+    let previous=null,elapsed=0,index=0;
+    session.system.restore_checkpoint(session.checkpoint);
+    function draw(time){
+        if(loopSession!==session||!$('saveModal').open||$('saveType').value!=='video'||document.hidden)return;
+        if(previous!==null){elapsed+=Math.min(250,time-previous);const fps=Number($('videoFps').value)||30,count=Math.floor(elapsed*fps/1000);if(count){elapsed-=count*1000/fps;for(let i=0;i<Math.min(count,session.frames);i++){index++;if(index>=session.frames){index=0;session.system.restore_checkpoint(session.checkpoint);}else session.system.advance();}}}
+        previous=time;session.system.draw({...session.view,...($('loopLockColors').checked?session.range:{})});loopPreviewFrame=requestAnimationFrame(draw);
+    }
+    loopPreviewFrame=requestAnimationFrame(draw);
+}
+$('findLoopButton').addEventListener('click',async()=>{
+    if(loopBusy||saveBusy||mode!=='particles')return;
+    clear_loop_search();const controller=new AbortController();loopController=controller;let system;
+    try{
+        const cfg=export_mode('particles',false),fps=Number($('videoFps').value),width=Number($('saveWidth').value),height=Number($('saveHeight').value);
+        video_plan({...cfg,mode:'particles'},{width,height,fps,frames:1,startFrame:1});
+        for(const input of $('loopSearchSettings').querySelectorAll('input'))if(!input.value||!input.checkValidity())throw new Error('Complete the loop search settings with values inside their limits.');
+        const view=$('cropBoundary').checked&&saveCropBounds?crop_view_config(cfg,saveCropBounds,width,height,crop_margin()):cfg;
+        const preview=document.createElement('canvas'),scale=Math.min(1,384/width,256/height);preview.width=Math.max(2,Math.round(width*scale));preview.height=Math.max(2,Math.round(height*scale));
+        const key=loop_key();set_loop_busy(true);$('loopProgressBar').value=0;$('loopProgressText').textContent='Preparing a separate simulation…';
+        await new Promise(resolve=>setTimeout(resolve,0));controller.signal.throwIfAborted();
+        system=create_system(preview);
+        const found=await find_particle_loop(system,cfg,{
+            view,maxPeriod:Math.min(Number($('loopMaxFrames').value),18000,fps*300),maxSteps:Number($('loopMaxSteps').value),maxMilliseconds:Number($('loopMaxSeconds').value)*1000,tolerance:Number($('loopTolerance').value),signal:controller.signal,
+            onProgress({stage,step,workSteps,maxSteps,elapsed,maxMilliseconds,error}){
+                if(loopController!==controller)return;
+                $('loopProgressBar').value=Math.min(1,Math.max(workSteps/maxSteps,elapsed/maxMilliseconds));
+                $('loopProgressText').textContent=`${stage} · Step ${step.toLocaleString()} · ${workSteps.toLocaleString()} / ${maxSteps.toLocaleString()} search steps${Number.isFinite(error)&&error>0?` · state difference ${(error*100).toPrecision(2)}%`:''}`;
+            }
+        });
+        controller.signal.throwIfAborted();if(loopController!==controller)return;
+        loopSession={...found,system,view,key};system=null;$('loopLockColors').checked=true;$('loopLockRow').hidden=cfg.minOverride!==null&&cfg.maxOverride!==null;
+        update_loop_summary();
+        $('loopStatus').textContent='Preview the seam, then choose Use loop.';$('loopResult').hidden=false;$('loopPreview').replaceChildren(preview);preview_loop();
+    }catch(error){if(loopController===controller)$('loopStatus').textContent=error.name==='AbortError'?'Search cancelled. Starting frame and Frames are unchanged.':error.message;}
+    finally{system?.dispose();if(loopController===controller){loopController=null;set_loop_busy(false);}}
+});
+$('cancelLoopButton').addEventListener('click',()=>loopController?.abort());
+$('useLoopButton').addEventListener('click',()=>{
+    if(!loopSession||loopBusy||loopSession.key!==loop_key())return;
+    $('videoStartFrame').value=loopSession.startFrame;$('videoFrames').value=loopSession.frames;
+    appliedLoop={...loopSession,lockColors:$('loopLockColors').checked};$('loopStatus').textContent='Loop applied to Starting frame and Frames.';update_save_summary();
+});
+$('loopSearchForm').addEventListener('submit',event=>event.preventDefault());
+$('loopLockColors').addEventListener('change',()=>{if(appliedLoop)appliedLoop.lockColors=$('loopLockColors').checked;preview_loop();});
+for(const id of ['saveWidth','saveHeight','videoResolution','cropBoundary','cropMargin','videoStartFrame','videoFrames']){
+    $(id).addEventListener(id==='cropBoundary'||id==='videoResolution'?'change':'input',()=>{if(loopBusy)return;clear_loop_search();});
+}
+$('saveType').addEventListener('change',()=>{if(!loopBusy)clear_loop_search();});
+$('videoFps').addEventListener('input',()=>{
+    if(!loopSession)return;
+    const fps=Number($('videoFps').value);if(fps<1||fps>60||loopSession.frames/fps>300)clear_loop_search();else {update_loop_summary();preview_loop();}
+});
+
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&loopSession&&$('saveModal').open&&!saveBusy&&!loopBusy)preview_loop();});
 
 document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', actions[button.dataset.action]));
 $('copyShareButton').addEventListener('click', async () => {
@@ -707,16 +787,17 @@ $('downloadAppButton').addEventListener('click', () => {
 $('saveJsonButton').addEventListener('click', () => download_blob(new Blob([JSON.stringify(export_config(), null, 4)], { type: 'application/json' }), 'Cymatics.art.json'));
 
 $('saveForm').addEventListener('submit',async event=>{
-    event.preventDefault(); if(saveBusy||!renderer) return;
+    event.preventDefault(); if(saveBusy||loopBusy||!renderer) return;
     const video=$('saveType').value==='video'; $('saveError').textContent=''; let exportRenderer;
     try {
         const width=Number($('saveWidth').value),height=Number($('saveHeight').value),plan=video?selected_video_plan():null;
         if(![width,height].every(v=>Number.isInteger(v)&&v>=1&&v<=4096)||width*height>12000000) throw new Error('Choose dimensions from 1 to 4096 px, up to 12 megapixels.');
-        set_save_busy(true,video);
+        stop_loop_preview();set_save_busy(true,video);
         const saved=export_mode(mode,!video), saveCanvas=document.createElement('canvas'); saveCanvas.width=width; saveCanvas.height=height;
         const crop=$('cropBoundary').checked&&saveCropBounds;
-        exportRenderer=mode==='particles'?create_system(saveCanvas,{transparentOutside:!video&&!!crop}):create_renderer(saveCanvas,{transparentOutside:!video&&!!crop}); if(mode==='particles') exportRenderer.reset(saved,video?null:saved.snapshot);
-        const view=crop?crop_view_config(saved,saveCropBounds,width,height,crop_margin()):saved;
+        exportRenderer=mode==='particles'?create_system(saveCanvas,{transparentOutside:!video&&!!crop}):create_renderer(saveCanvas,{transparentOutside:!video&&!!crop}); if(mode==='particles') exportRenderer.reset(video&&applied_loop_valid()?{...saved,step:appliedLoop.startStep,sourceStep:appliedLoop.sourceStep}:saved,video?(applied_loop_valid()?appliedLoop.snapshot:null):saved.snapshot);
+        let view=crop?crop_view_config(saved,saveCropBounds,width,height,crop_margin()):saved;
+        if(video&&applied_loop_valid()&&appliedLoop.lockColors)view={...view,...appliedLoop.range};
         if(video) {
             videoController=new AbortController(); $('videoPreview').replaceChildren(saveCanvas);
             const signal=videoController.signal;
@@ -741,7 +822,7 @@ $('saveForm').addEventListener('submit',async event=>{
             download_blob(await add_png_config(png,export_config(true,view)),filename.toLowerCase().endsWith('.png')?filename:filename+'.png'); $('saveModal').close(); toast('Saved image with both modes and complete particle state.');
         }
     } catch(error) { if(error.name==='AbortError') toast('Video export cancelled.'); else $('saveError').textContent=error.message; }
-    finally { videoController=null; exportRenderer?.dispose(); $('videoPreview').replaceChildren(); set_save_busy(false,video); }
+    finally { videoController=null; exportRenderer?.dispose(); $('videoPreview').replaceChildren(); set_save_busy(false,video);if(loopSession&&$('saveModal').open)preview_loop(); }
 });
 
 async function open_file(file) {

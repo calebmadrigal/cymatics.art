@@ -34,7 +34,7 @@ export function default_config() {
         boundary: 'Binary Split', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, maxReflections: 2,
         phaseMode: 'animated', phase: 0, steps: 30, speed: 30,
         fuzzyLevel: 22, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
-        backgroundColor: '#0e1116',
+        backgroundColor: '#0e1116', boundaryBorderColor: '#000000', boundaryBorderWidth: 2,
         colorMap: 'gnuplot2', reverseColor: true, invertColor: false,
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 7.5
@@ -115,6 +115,8 @@ export function validate_config(input) {
         if (cfg[key] !== null) number(cfg[key], key, 0, 1e20);
     }
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
+    number(cfg.boundaryBorderWidth, 'Boundary Border Width', 0, Number.MAX_VALUE);
+    if (typeof cfg.boundaryBorderColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.boundaryBorderColor)) throw new Error('Boundary Border Color must be a six-digit hex color.');
     if (typeof cfg.colorMap !== 'string') throw new Error('Invalid color map.');
     if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length > MAX_RESONATORS) throw new Error(`Use at most ${MAX_RESONATORS} wave sources.`);
     cfg.waves_list = cfg.waves_list.map(validate_resonator);

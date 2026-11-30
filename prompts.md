@@ -261,8 +261,17 @@ Add a hexagonal grid/cell setting. In the UI, this should Create a slider called
 Make it where, in continuous mode, the last wave source can be removed (as this makes it easier to then add a new circle or line of wave sources). Also add an ellipse boundary shape for both modes. Bump to version 3.0.1.
 
 
+## Prompt 28 (executed on ChatGPT Sol 6.1 on 2026-11-30)
+
+Implement the Find seamless loop feature in the particle video save options as proposed, with progress, cancellation, a preview, and a Use loop button that fills Starting frame and Frames. Add an antialiased/smooth border (default to black) around all boundary shapes. Also add a Boundary Border color to the bottom of the Color section. Bump to version 3.0.2.
+
+
+## Prompt 29 (executed on ChatGPT Sol 6.1 on 2026-11-30)
+
+Add a Boundary Border Width field below Boundary Border Color for both modes. Default to 2 pixels, and allow 0 to hide the border. Move border color and border width fields to the bottom of the border section. Bump to version 3.0.3.
+
+
 TODO:
-* In the save menu, add logic to find a seamless loop if one can be found, this would set the starting frame and number of frames.
 * Add the ability to draw additional boundaries (called Walls).
 * Ability to draw by hand?
 

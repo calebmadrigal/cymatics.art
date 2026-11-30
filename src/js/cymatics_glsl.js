@@ -1,5 +1,6 @@
 // GLSL field renderer. Source records live in a floating-point texture so that
 // source-list changes do not require recompiling fragment shaders.
+import { BOUNDARY_COLOR } from './boundary_glsl.js';
 import { getMatplotlibColormap } from './ga_color.js';
 import { WAVEFORMS, sample_range, MAX_POLYGON_REFLECTIONS, MAX_TOTAL_PATHS } from './cymatics.js';
 
@@ -46,6 +47,8 @@ uniform float uRotation;
 uniform float uRadius;
 uniform vec2 uSplitNormal;
 uniform vec3 uBackgroundColor;
+uniform vec3 uBorderColor;
+uniform float uBorderWidth;
 uniform float uPhase;
 uniform float uFuzzy;
 uniform bool uTransparentOutside;
@@ -82,27 +85,25 @@ float wave(float distanceToSource, vec4 data, vec4 info) {
 float transfer(float value) {
     return pow(max(0.0, value) + 1e-6, 0.01 * uFuzzy);
 }
+${BOUNDARY_COLOR}
 void main() {
     vec2 p = (gl_FragCoord.xy - uResolution * 0.5) * uHeight / uResolution.y;
     float c = cos(uRotation), s = sin(uRotation);
     p = uCenter + mat2(c, s, -s, c) * p;
-    bool inside = true;
     float edgeDistance = 1e20;
     if (uBoundary == 2) {
         float wallCoordinate = dot(p, uSplitNormal);
-        inside = abs(wallCoordinate) <= uRadius;
-        edgeDistance = abs(abs(wallCoordinate) - uRadius);
+        edgeDistance = uRadius - abs(wallCoordinate);
     } else if (uBoundary == 1) {
         for (int i = 0; i < 128; i++) {
             if (i >= uEdgeCount) break;
             vec4 e = uEdges[i];
             vec2 d = e.zw - e.xy;
             float side = cross2(d, p - e.xy) / length(d);
-            if (side < -1e-7) inside = false;
-            edgeDistance = min(edgeDistance, abs(side));
+            edgeDistance = min(edgeDistance, side);
         }
     }
-    if (!inside) { outColor = uTransparentOutside ? vec4(0.0) : vec4(uBackgroundColor, 1.0); return; }
+    if (edgeDistance < -uHeight / uResolution.y) { outColor = uTransparentOutside ? vec4(0.0) : vec4(uBackgroundColor, 1.0); return; }
     float value = 0.0;
     bool first = true;
     for (int i = 0; i < ${MAX_TOTAL_PATHS}; i++) {
@@ -137,13 +138,11 @@ void main() {
     }
     vec3 color = texture(uColormap, vec2(t, 0.5)).rgb;
     float pixelSize = uHeight / uResolution.y;
-    float line = 1.0 - smoothstep(0.0, pixelSize * 1.3, edgeDistance);
-    color = mix(color, vec3(0.8), line * 0.7);
-    outColor = vec4(color, 1.0);
+    outColor = boundary_color(color, uBackgroundColor, uBorderColor, edgeDistance, pixelSize, uBorderWidth, uTransparentOutside);
 }`;
 
 export function create_renderer(canvas, { transparentOutside = false } = {}) {
-    const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: transparentOutside });
+    const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true, alpha: transparentOutside, premultipliedAlpha: false });
     if (!gl) throw new Error('Cymatics.art requires WebGL 2. Enable hardware acceleration or try a current browser.');
     function shader(type, source) {
         const result = gl.createShader(type);
@@ -158,7 +157,7 @@ export function create_renderer(canvas, { transparentOutside = false } = {}) {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     const uniforms = {};
-    for (const name of ['Sources', 'SourceRows', 'Colormap', 'Count', 'Operator', 'Boundary', 'EdgeCount', 'Edges', 'Resolution', 'Center', 'Height', 'Rotation', 'Radius', 'SplitNormal', 'BackgroundColor', 'Phase', 'Fuzzy', 'Range', 'TransparentOutside']) {
+    for (const name of ['Sources', 'SourceRows', 'Colormap', 'Count', 'Operator', 'Boundary', 'EdgeCount', 'Edges', 'Resolution', 'Center', 'Height', 'Rotation', 'Radius', 'SplitNormal', 'BackgroundColor', 'BorderColor', 'BorderWidth', 'Phase', 'Fuzzy', 'Range', 'TransparentOutside']) {
         uniforms[name] = gl.getUniformLocation(program, 'u' + name + (name === 'Edges' ? '[0]' : ''));
     }
     const sourceTexture = gl.createTexture(), colorTexture = gl.createTexture();
@@ -209,6 +208,8 @@ export function create_renderer(canvas, { transparentOutside = false } = {}) {
             gl.uniform2f(uniforms.SplitNormal, scene.geometry.normal?.x ?? 1, scene.geometry.normal?.y ?? 0);
             const background = cfg.backgroundColor.match(/[0-9a-f]{2}/gi).map(channel => parseInt(channel, 16) / 255);
             gl.uniform3fv(uniforms.BackgroundColor, background);
+            gl.uniform3fv(uniforms.BorderColor, (cfg.boundaryBorderColor || '#000000').match(/[0-9a-f]{2}/gi).map(channel => parseInt(channel, 16) / 255));
+            gl.uniform1f(uniforms.BorderWidth, Math.min(cfg.boundaryBorderWidth ?? 2, 1e6));
             gl.uniform1f(uniforms.Phase, cfg.phase);
             gl.uniform1f(uniforms.Fuzzy, cfg.fuzzyLevel);
             gl.uniform1i(uniforms.TransparentOutside, transparentOutside ? 1 : 0);

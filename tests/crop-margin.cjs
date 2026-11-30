@@ -55,7 +55,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
             let minX = canvas.width, minY = canvas.height, maxX = -1, maxY = -1;
             for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
-                if (pixels[(y * canvas.width + x) * 4 + 3] > 200) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+                if (pixels[(y * canvas.width + x) * 4 + 3] > 0) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
             }
             const border = [], center = pixels[(Math.floor(canvas.height / 2) * canvas.width + Math.floor(canvas.width / 2)) * 4 + 3];
             for (let x = 0; x < canvas.width; x++) border.push(pixels[x * 4 + 3], pixels[((canvas.height - 1) * canvas.width + x) * 4 + 3]);
@@ -65,7 +65,8 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
         assert.equal(image.width, width); assert.equal(image.height, height);
         assert.deepEqual(image.margins, [margin, margin, margin, margin]);
         assert.equal(image.center, 255);
-        assert.ok(image.border.every(alpha => alpha === (margin ? 0 : 255)));
+        assert.ok(image.border.every(alpha => margin ? alpha === 0 : alpha > 0));
+        if(!margin)assert.ok(image.border.some(alpha=>alpha<255),'Boundary pixels should have antialiased coverage');
         const metadata = (await read_png_config(new Blob([bytes]))).continuous;
         assert.equal(metadata.boundary, 'Rectangle'); assert.ok(Math.abs(metadata.yHeight - 2 * height / (height - 2 * margin)) < 1e-8);
         console.log(`PASS PNG: ${width}×${height}, ${margin}px transparent margin on each side and embedded settings`);
@@ -84,7 +85,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
             let minX = width, minY = height, maxX = -1, maxY = -1;
             for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
                 const i = (y * width + x) * 3;
-                if (pixels[i] > 100 && pixels[i + 1] > 130) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+                if (Math.abs(pixels[i]-18)+Math.abs(pixels[i+1]-52)+Math.abs(pixels[i+2]-86) > 25) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
             }
             const margins = [minX, minY, width - 1 - maxX, height - 1 - maxY];
             for (const actual of margins) assert.ok(Math.abs(actual - margin) <= 1, `${extension}: expected ${margin}px, decoded margins ${margins}`);

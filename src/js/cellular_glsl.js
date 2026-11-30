@@ -1,4 +1,6 @@
 // GPU cellular automaton: ping-pong floating-point displacement/velocity textures.
+import { create_analysis } from './cellular_analysis.js';
+import { BOUNDARY_COLOR } from './boundary_glsl.js';
 import { getMatplotlibColormap } from './ga_color.js';
 import { grid_domain, initial_state, kernel_weights, kernel_dimensions, rotated_sources, source_drive, source_playing_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
 const VERTEX = `#version 300 es
@@ -145,8 +147,22 @@ uniform float uRotation;
 uniform float uSmoothing;
 uniform vec2 uRange;
 uniform vec3 uBackground;
+uniform vec3 uBorder;
+uniform float uBorderWidth;
 uniform bool uTransparent;
 out vec4 result;
+${BOUNDARY_COLOR}
+float border_distance(vec2 p) {
+    if(!uConcave) return -outside_distance(p);
+    float distance=1.e20;
+    for(int i=0;i<12;i++) {
+        if(i>=uWallCount) break;
+        vec2 a=uStarEdges[i].xy,edge=uStarEdges[i].zw-a;
+        float t=clamp(dot(p-a,edge)/dot(edge,edge),0.,1.);
+        distance=min(distance,length(p-a-t*edge));
+    }
+    return inside_star(p)?distance:-distance;
+}
 float value_at(ivec2 p) { return active_cell(p)>.5?texelFetch(uState,p,0).r:0.; }
 void main() {
     vec2 pixel=(gl_FragCoord.xy-uResolution/2.)*uHeight/uResolution.y;
@@ -154,7 +170,8 @@ void main() {
     vec2 p=uCenter+mat2(c,s,-s,c)*pixel;
     vec2 cell=(p-uOrigin)/uCell-.5;
     ivec2 nearCell=cell_at(p);
-    if(!in_grid(nearCell)||outside_distance(p)>1.e-6) { result=vec4(uBackground,uTransparent?0.:1.); return; }
+    float distance=border_distance(p),pixelSize=uHeight/uResolution.y;
+    if(!in_grid(nearCell)||distance < -pixelSize) { result=vec4(uBackground,uTransparent?0.:1.); return; }
     ivec2 a=ivec2(floor(cell)); vec2 f=fract(cell);
     float bilinear=mix(mix(value_at(a),value_at(a+ivec2(1,0)),f.x),mix(value_at(a+ivec2(0,1)),value_at(a+ivec2(1,1)),f.x),f.y);
     if(uHex) {
@@ -165,7 +182,7 @@ void main() {
     float value=abs(mix(value_at(nearCell),bilinear,uSmoothing));
     float power=mix(1.,.2,uSmoothing), lo=pow(uRange.x,power), hi=pow(uRange.y,power);
     float t=clamp((pow(value,power)-lo)/max(1.e-8,hi-lo),0.,1.);
-    result=texture(uColormap,vec2(t,.5));
+    result=boundary_color(texture(uColormap,vec2(t,.5)).rgb,uBackground,uBorder,distance,pixelSize,uBorderWidth,uTransparent);
 }`;
 
 function program(gl,fragment) {
@@ -176,16 +193,18 @@ function program(gl,fragment) {
     });
     const p=gl.createProgram(); shaders.forEach(s=>gl.attachShader(p,s)); gl.linkProgram(p); shaders.forEach(s=>gl.deleteShader(s));
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const names=['State','Domain','Size','Origin','Cell','RowStep','Hex','WallCount','Walls','Concave','StarEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Transparent'];
+    const names=['State','Domain','Size','Origin','Cell','RowStep','Hex','WallCount','Walls','Concave','StarEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Border','BorderWidth','Transparent'];
     const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Walls','Sources','StarEdges'].includes(name)?'[0]':''));
     return { id:p,uniforms };
 }
 
 export function create_system(canvas,{ transparentOutside=false }={}) {
-    const gl=canvas.getContext('webgl2',{ alpha:true,antialias:false,preserveDrawingBuffer:true });
+    const gl=canvas.getContext('webgl2',{ alpha:true,premultipliedAlpha:false,antialias:false,preserveDrawingBuffer:true });
     if(!gl||!gl.getExtension('EXT_color_buffer_float')) throw new Error('Particles needs WebGL 2 with floating-point color buffers. Try a current browser with hardware acceleration enabled.');
     const stepProgram=program(gl,STEP_SHADER), displayProgram=program(gl,DISPLAY_SHADER);
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    let analysis=null;
+    function analyzer(){return analysis||(analysis=create_analysis(gl,domain.width,domain.height));}
     let textures=[], buffers=[], domainTexture, kernelTexture, colorTexture=gl.createTexture(), domain, cfg, step=0, sourceStep=0, current=0, previousColors='', cachedRange=null;
     function bind(unit,texture,linear=false) {
         gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,texture);
@@ -211,6 +230,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,null); return data;
     }
     function clear_state() {
+        analysis?.dispose();analysis=null;
         textures.forEach(t=>gl.deleteTexture(t)); buffers.forEach(b=>gl.deleteFramebuffer(b));
         if(domainTexture) gl.deleteTexture(domainTexture); if(kernelTexture) gl.deleteTexture(kernelTexture);
         textures=[]; buffers=[];
@@ -290,9 +310,14 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
             gl.uniform2f(u.Resolution,canvas.width,canvas.height); gl.uniform2f(u.Center,view.xCenter,view.yCenter);
             gl.uniform1f(u.Height,view.yHeight); gl.uniform1f(u.Rotation,view.rotationDegrees*Math.PI/180); gl.uniform1f(u.Smoothing,view.smoothing/100);
             gl.uniform2f(u.Range,view.minOverride??range.min,view.maxOverride??range.max);
-            gl.uniform3f(u.Background,...[1,3,5].map(i=>parseInt(view.backgroundColor.slice(i,i+2),16)/255)); gl.uniform1i(u.Transparent,transparentOutside);
+            gl.uniform3f(u.Background,...[1,3,5].map(i=>parseInt(view.backgroundColor.slice(i,i+2),16)/255));
+            gl.uniform3f(u.Border,...[1,3,5].map(i=>parseInt((view.boundaryBorderColor||'#000000').slice(i,i+2),16)/255)); gl.uniform1f(u.BorderWidth,Math.min(view.boundaryBorderWidth??2,1e6)); gl.uniform1i(u.Transparent,transparentOutside);
             gl.drawArrays(gl.TRIANGLES,0,3); return range;
         },
+        checkpoint(){return analyzer().capture(buffers[current],step,sourceStep);},
+        restore_checkpoint(point){analyzer().restore(point,buffers[0]);current=0;step=point.step;sourceStep=point.sourceStep;cachedRange=null;},
+        release_checkpoint(point){analysis?.release(point);},
+        measure(point=null){return analyzer().compare(textures[current],point,domain.active);},
         snapshot() { return encode_snapshot(read(),domain.width,domain.height); },
         read_state:read,
         dispose() { clear_state(); gl.deleteTexture(colorTexture); gl.deleteProgram(stepProgram.id); gl.deleteProgram(displayProgram.id); gl.deleteVertexArray(vao); gl.getExtension('WEBGL_lose_context')?.loseContext(); }

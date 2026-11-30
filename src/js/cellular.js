@@ -22,7 +22,7 @@ export function default_config() {
         custom_hex_kernel: preset_hex_kernel('Circular ripples', 1),
         custom_kernel: preset_kernel('Circular ripples', 5, 5), coupling: 1, damping: 0.006,
         smoothing: 50, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
-        backgroundColor: '#0e1116', colorMap: 'gnuplot2', reverseColor: true, invertColor: false,
+        backgroundColor: '#0e1116', boundaryBorderColor: '#000000', boundaryBorderWidth: 2, colorMap: 'gnuplot2', reverseColor: true, invertColor: false,
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 18, step: 0
     };
@@ -84,6 +84,8 @@ export function validate_config(input) {
     for (const key of ['minOverride', 'maxOverride']) if (cfg[key] !== null) finite(cfg[key], key, 0, 1e20);
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     if (typeof cfg.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.backgroundColor)) throw new Error('Background Color must be a six-digit hex color.');
+    finite(cfg.boundaryBorderWidth, 'Boundary Border Width', 0, Number.MAX_VALUE);
+    if (typeof cfg.boundaryBorderColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.boundaryBorderColor)) throw new Error('Boundary Border Color must be a six-digit hex color.');
     if (typeof cfg.colorMap !== 'string') throw new Error('Invalid color map.');
     finite(cfg.colorStart, 'Color start', 0, 255); finite(cfg.colorCycles, 'Color cycles', 0.01, 100);
     finite(cfg.hueShiftDegrees, 'Hue shift', -360, 360); finite(cfg.saturationPercent, 'Saturation', -100, 100); finite(cfg.luminosityPercent, 'Luminosity', -100, 100);
