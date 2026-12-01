@@ -8,7 +8,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
     const url=process.env.APP_URL||'http://127.0.0.1:8173/dist/index.html',output=await fs.mkdtemp(path.join(os.tmpdir(),'cymatics-loops-'));
     const {default_config,grid_domain,initial_state,step_cpu}=await import('../src/js/cellular.js');
     const {decode_snapshot}=await import('../src/js/cellular.js');
-    const cfg={...default_config(),playing:false,gridWidth:32,gridHeight:32,boundary:'None',sourceRadius:0,coupling:0,damping:.4,steps:20,colorMap:'gray',reverseColor:false,smoothing:0,maxOverride:null,waves_list:[{x:0,y:0,amplitude:1,frequency:1,phase_multiplier:1,phase_offset:0,waveform:'sine'}]};
+    const cfg={...default_config(),playing:false,gridWidth:32,gridHeight:32,boundary:'None',walls_list:[{type:'line',x1:2,y1:-4,x2:2,y2:4}],sourceRadius:0,coupling:0,damping:.4,steps:20,colorMap:'gray',reverseColor:false,smoothing:0,maxOverride:null,waves_list:[{x:0,y:0,amplitude:1,frequency:1,phase_multiplier:1,phase_offset:0,waveform:'sine'}]};
     const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
     try{
         const page=await browser.newPage({viewport:{width:1100,height:850},acceptDownloads:true}),errors=[];page.on('pageerror',e=>errors.push(e.message));

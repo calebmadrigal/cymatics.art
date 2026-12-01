@@ -1,5 +1,6 @@
 // Continuous-valued cellular waves on square or hexagonal lattices. The browser runs the
 // same update on the GPU; this reference is also used for numerical checks.
+import { validate_walls, build_wall_domain, wall_clearance, first_wall_hit, reflect_wall_path } from './walls.js';
 import { TAU, rotate_point, boundary_geometry, inside_boundary, reflect_boundary_path } from './geometry.js';
 export { TAU, rotate_point, boundary_geometry, inside_boundary, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './geometry.js';
 export const MAX_SOURCES = 32;
@@ -16,7 +17,7 @@ export function default_config() {
         waves_list: [1, -1].map(side => ({ x: side * 1.5, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' })),
         resonatorRotationDegrees: 0, speed: 30, steps: 60, sourceRadius: 1.5,
         boundary: 'Circle', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 0,
-        reflectionPower: 100, gridWidth: 192, gridHeight: 192,
+        walls_list: [], reflectionPower: 100, gridWidth: 192, gridHeight: 192,
         defaultValue: 0, starting_points: [],
         cellShape: 'square', cellRule: 'Circular ripples', kernelWidth: 5, kernelHeight: 5, kernelRadius: 1,
         custom_hex_kernel: preset_hex_kernel('Circular ripples', 1),
@@ -91,6 +92,7 @@ export function validate_config(input) {
     finite(cfg.hueShiftDegrees, 'Hue shift', -360, 360); finite(cfg.saturationPercent, 'Saturation', -100, 100); finite(cfg.luminosityPercent, 'Luminosity', -100, 100);
     if (!Array.isArray(cfg.waves_list) || cfg.waves_list.length > MAX_SOURCES) throw new Error(`Use at most ${MAX_SOURCES} wave sources.`);
     cfg.waves_list = cfg.waves_list.map(validate_source);
+    cfg.walls_list = validate_walls(cfg.walls_list);
     if (!Array.isArray(cfg.starting_points) || cfg.starting_points.length > MAX_POINTS) throw new Error(`Use at most ${MAX_POINTS} starting points.`);
     cfg.starting_points = cfg.starting_points.map(validate_point);
     if (!Array.isArray(cfg.custom_kernel) || cfg.custom_kernel.length !== cfg.kernelWidth * cfg.kernelHeight) throw new Error('The custom kernel must have exactly Width × Height values.');
@@ -237,6 +239,7 @@ export function grid_domain(cfg) {
     const minX=hex?-(midColumn+.5+.5*(midRow&1))*cellSize:-cfg.gridWidth*cellSize/2;
     const minY=hex?-(midRow+.5)*rowStep:-cfg.gridHeight*cellSize/2;
     const domain = { width: cfg.gridWidth, height: cfg.gridHeight, cellSize, rowStep, cellShape:cfg.cellShape||'square', minX,minY, worldWidth:(cfg.gridWidth+(hex?.5:0))*cellSize,worldHeight:hex?(cfg.gridHeight-1)*rowStep+2*cellSize/Math.sqrt(3):cfg.gridHeight*cellSize,geometry, walls, mask: new Uint8Array(cfg.gridWidth*cfg.gridHeight), info: new Float32Array(cfg.gridWidth*cfg.gridHeight*4), active: 0 };
+    domain.interior=build_wall_domain(cfg.walls_list,domain,world_cell,cell_world,cfg);
     for (let y=0; y<domain.height; y++) for (let x=0; x<domain.width; x++) {
         const px = domain.minX+(x+.5+(hex?.5*(y&1):0))*cellSize, py = domain.minY+(y+.5)*rowStep, index = y*domain.width+x;
         let distance = 1e6;
@@ -247,21 +250,23 @@ export function grid_domain(cfg) {
             }
             if(!inside_boundary({x:px,y:py},geometry,cfg.radius)) distance=-Math.max(distance,1e-5);
         } else for (const wall of walls) distance = Math.min(distance, (wall[2]-wall[0]*px-wall[1]*py)/cellSize);
-        const active = distance >= -1e-6, offset = index*4;
+        const inner=domain.interior?wall_clearance({x:px,y:py},domain)/cellSize:Infinity;
+        const active = distance >= -1e-6 && inner>1e-6, offset = index*4;
+        distance=Math.min(distance,inner);
         domain.mask[index] = active ? 1 : 0; domain.active += active ? 1 : 0;
-        domain.info[offset] = active ? 1 : 0; domain.info[offset+1] = distance;
+        domain.info[offset] = active ? 1 : 0; domain.info[offset+1] = distance; domain.info[offset+3]=domain.interior?Math.min(inner,1e6):0;
         domain.info[offset+2] = Math.min(x,y*ratio,domain.width-1-x,(domain.height-1-y)*ratio);
     }
     return domain;
 }
 
 export function cell_world(x,y,d) { return {x:d.minX+(x+.5+(d.cellShape==='hexagon'?.5*(y&1):0))*d.cellSize,y:d.minY+(y+.5)*(d.rowStep||d.cellSize)}; }
-export function world_cell(p,d) {
-    if(d.cellShape!=='hexagon') return {x:Math.round((p.x-d.minX)/d.cellSize-.5),y:Math.round((p.y-d.minY)/d.cellSize-.5)};
+export function world_cell(p,d,tieTolerance=0) {
+    if(d.cellShape!=='hexagon') return {x:Math.floor((p.x-d.minX)/d.cellSize+tieTolerance),y:Math.floor((p.y-d.minY)/d.cellSize+tieTolerance)};
     const r=(p.y-d.minY)/d.rowStep-.5,q=(p.x-d.minX)/d.cellSize-.5-r/2,s=-q-r;
-    let rq=Math.floor(q+.5),rr=Math.floor(r+.5),rs=Math.floor(s+.5);
+    let rq=Math.floor(q+.5+tieTolerance),rr=Math.floor(r+.5+tieTolerance),rs=Math.floor(s+.5+tieTolerance);
     const dq=Math.abs(rq-q),dr=Math.abs(rr-r),ds=Math.abs(rs-s);
-    if(dq>dr&&dq>ds)rq=-rr-rs;else if(dr>ds)rr=-rq-rs;
+    if(dq>dr+tieTolerance&&dq>ds+tieTolerance)rq=-rr-rs;else if(dr>ds+tieTolerance)rr=-rq-rs;
     return {x:rq+Math.floor(rr/2),y:rr};
 }
 export function cell_index(x,y,d) { return x>=0 && y>=0 && x<d.width && y<d.height ? y*d.width+x : -1; }
@@ -279,6 +284,10 @@ export function initial_state(cfg,d=grid_domain(cfg)) {
 }
 
 export function reflected_sample(state,x,y,self,d,cfg,origin=null) {
+    if(d.interior && origin && (d.geometry.concave||wall_clearance(origin,d)<=Math.hypot(cell_world(x,y,d).x-origin.x,cell_world(x,y,d).y-origin.y)+d.cellSize*.01)) {
+        const path=reflect_wall_path(origin,cell_world(x,y,d),d,cfg.reflectionPower),cell=world_cell(path.point,d,1e-4),index=cell_index(cell.x,cell.y,d);
+        if(path.exhausted)return self*path.gain;if(index<0)return 0;return (d.mask[index]?state[index*4]:self)*path.gain;
+    }
     if(d.geometry.concave) {
         const path=reflect_boundary_path(origin||{x:0,y:0},cell_world(x,y,d),d.geometry,d.cellSize*1e-4);
         const cell=world_cell(path.point,d),index=cell_index(cell.x,cell.y,d);
@@ -306,7 +315,7 @@ export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
     for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
         const i=y*d.width+x, offset=i*4;
         if (!d.mask[i]) continue;
-        const self=state[offset], position=cell_world(x,y,d), origin=d.geometry.concave?position:null; let lap=0, force=0;
+        const self=state[offset], position=cell_world(x,y,d), origin=d.geometry.concave||d.interior?position:null; let lap=0, force=0;
         for(let ky=0;ky<dimensions.height;ky++) for(let kx=0;kx<dimensions.width;kx++) {
             const weight=weights[ky*dimensions.width+kx]; if (!weight) continue;
             const target=kernel_neighbor(x,y,kx-Math.floor(dimensions.width/2),ky-Math.floor(dimensions.height/2),d);
@@ -314,10 +323,10 @@ export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
         }
         for(const r of sources) {
             const center=world_cell(r,d), sourceIndex=cell_index(center.x,center.y,d);
-            if (sourceIndex<0 || !d.mask[sourceIndex]) continue;
+            if (sourceIndex<0 || !d.mask[sourceIndex] || (d.interior&&wall_clearance(r,d)<=0)) continue;
             const dx=(position.x-r.x)/d.cellSize, dy=(position.y-r.y)/d.cellSize, d2=dx*dx+dy*dy;
             if(cfg.sourceRadius===0) { if(x===r.cell.x && y===r.cell.y) force+=r.drive; }
-            else if(d2<=9*cfg.sourceRadius*cfg.sourceRadius) force+=r.drive*Math.exp(-d2/(2*cfg.sourceRadius*cfg.sourceRadius));
+            else if(d2<=9*cfg.sourceRadius*cfg.sourceRadius && (!d.interior||!first_wall_hit(position,r,d))) force+=r.drive*Math.exp(-d2/(2*cfg.sourceRadius*cfg.sourceRadius));
         }
         const edgeLoss=.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2, (1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2);
         const velocity=cfg.cellRule==='Gaussian diffusion' ? 0 : Math.max(-STATE_LIMIT,Math.min(STATE_LIMIT, (state[offset+1]+.8*(cfg.coupling*lap+.12*force))*(1-cfg.damping)*(1-edgeLoss)));

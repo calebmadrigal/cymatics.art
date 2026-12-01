@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.0.3 — continuous and particle wave art
+Cymatics.art 3.1.0 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -60,7 +60,7 @@ The **Continuous / Particles** switch sits at the top of the sidebar. Both modes
 - **Wave Sources:** the list always shows. Add opens a modal with Single Source, Circle of Sources, and Line of Sources. Circle adds uniformly spaced sources around a center at a chosen distance and rotation. A line includes both endpoints, with evenly spaced sources between them. One circle source sits at its center; one line source sits at its start. Additions append to the list, with a maximum of 32 sources. Edit and Remove act on the selected source, including the last one. Empty source lists are allowed in both modes. Rotation turns the arrangement while retaining stored X/Y coordinates.
 - **Continuous:** sinc, sine, square, sawtooth, and triangle sources; `+`, `-`, `*`, `/` combine operators; Fixed or Animated phase, Steps, Speed, Fuzzy Level, and budgeted reflected paths. Phase = global phase × Phase Multiplier + Phase Offset.
 - **Particles:** additive sine forces with adjustable source footprint, full simulation Play/Pause, Single step, Restart, and a separate Wave sources playing switch. Source-only pause freezes force and the source phase clock while existing motion continues. Speed controls cellular steps per second; Phase steps controls the source clock period. Step appears at the bottom right.
-- **Boundary:** None, Circle, Ellipse, polygons, Rectangle, or Custom sides with radius/dimensions and rotation. Ellipse uses width and height before rotation, and the same 64-segment wall model as Circle. Boundary Border Color and Boundary Border Width appear at the bottom of this section in both modes. Borders default to black and 2 pixels; a width of 0 hides the border while retaining smooth clipping. Width and color are view controls and preserve particle state. Binary Split parallel walls are available in Continuous; Pentagram and Hexagram are available in Particles. Old particle Binary Split files still load. Particle Reflection power defaults to 100% and may exceed 100%. Grid Size X/Y has no application upper bound, but graphics limits and available memory still apply.
+- **Boundary:** None, Circle, Ellipse, polygons, Rectangle, or Custom sides with radius/dimensions and rotation. Ellipse uses width and height before rotation, and the same 64-segment wall model as Circle. Boundary Border Color and Boundary Border Width appear at the bottom of this section in both modes. Particle mode also has a **Walls** button below them. Its modal supports connected freehand strokes (clicks create points), a Points paint tool, dragged lines, and coordinate entry. Select wall items to remove or update points/lines; Undo and Clear all operate on the draft. Apply commits the layout and restarts at Step 0; Cancel/Escape discards edits. Wall coordinates stay fixed in graph units when the outer boundary rotates. Borders default to black and 2 pixels; a width of 0 hides the border while retaining smooth clipping. Width and color are view controls and preserve particle state. Binary Split parallel walls are available in Continuous; Pentagram and Hexagram are available in Particles. Old particle Binary Split files still load. Particle Reflection power defaults to 100% and may exceed 100%. Grid Size X/Y has no application upper bound, but graphics limits and available memory still apply.
 - **Starting Arrangement (Particles):** a default displacement and a list of signed starting points, including a circle generator. Initial velocity is zero. Changing physical settings restarts the grid; colors, smoothing, speed, and camera changes preserve it.
 - **Cell Rules (Particles):** circular ripples, Gaussian waves/diffusion, cardinal, diagonal, horizontal, vertical, Mexican hat, or Custom. Square kernels have independent width and height (1–15); hexagonal kernels have radius 0–7. Radius 1 contains seven hexagons. Custom editing opens a modal arranged to match the lattice. Coefficients for each shape are remembered independently. Coupling sets propagation and Damping removes energy.
 - **View and Color:** Continuous Fuzzy Level or particle Smoothing, independent Min/Max Override, rotation, all FuzzyGraph color maps and adjustments, and Background Color. Overrides remain until explicitly changed. Drag/pinch or use +/−, Home, and Go to coordinates. Fullscreen hides the sidebar and navigation; Escape exits. On mobile, the sidebar slides down.
@@ -74,7 +74,7 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.0.3**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.1.0**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
 
 PNG, JSON, and downloaded HTML preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. Share includes both modes without the grid snapshot; the particle simulation replays from the beginning to the saved step. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
 
@@ -87,6 +87,14 @@ MP4 is preferred when the browser encoder supports it, with WebM and live-record
 Progress and Cancel search remain available throughout the search. Search settings bound maximum loop length, simulated work, elapsed time, and match quality. A found loop plays in a preview; **Use loop** fills its absolute Starting frame and Frames, excludes the repeated endpoint, and caches its verified initial state for export. Automatic color scaling can be locked for the loop while preserving manual overrides. Changing export dimensions, crop, margin, or frame selection discards the result. MP4/WebM export still uses the shared video encoder.
 
 Videos include `cymatics.art` source metadata. Keep the tab visible while exporting. Cancel export or close the dialog to stop. Exports are limited to five minutes, 4096 px per output side, 12 megapixels, and a 512 MB buffer.
+
+### Particle interior walls
+
+Particle configurations store `walls_list` entries as `{ "type": "point", "x": 1, "y": 2 }`, `{ "type": "line", "x1": -2, "y1": 0, "x2": 2, "y2": 0 }`, or `{ "type": "stroke", "points": [{ "x": -1, "y": 0 }, { "x": 0, "y": 1 }] }`. Older files default to an empty list. JSON, PNG, Share, offline app downloads, video, and loop search all use the same layout.
+
+Walls are finite, two-sided reflecting obstacles about one cell wide, with rounded ends. A point occupies its nearest cell. Intersections reflect the remaining stencil path and apply Reflection power on each bounce, just as the outer boundary does; paths are checked even when both endpoints lie in active cells. Gaussian forces are occluded by walls, and wall cells do not receive sources or starting values. Outer and interior collisions are considered together, including concave boundaries. An eight-bounce limit falls back to the current cell instead of tunneling through a narrow gap. Border width changes the display outline, while the physical wall thickness follows grid cell size.
+
+Wall editing is limited to 512 items and 2,048 points/segments. Freehand strokes are simplified at a fraction of a cell. Spatial bins keep GPU collision checks local; extreme layouts that exceed the wall texture budget report an error while preserving the current simulation.
 
 ## Reflection model
 
@@ -105,6 +113,7 @@ This is a finite geometric wave-interference model for art, rather than a full v
 - `src/js/geometry.js`: shared boundary geometry, world/camera transforms, crop and export sizing.
 - `src/js/cymatics.js` and `cymatics_glsl.js`: continuous equations, reflected paths, CPU reference and WebGL renderer.
 - `src/js/cellular.js` and `cellular_glsl.js`: cellular rules, square/hexagonal lattices, CPU reference, GPU simulation, and snapshots.
+- `src/js/walls.js` and `walls_glsl.js`: wall validation, spatial indexing, finite collision geometry, CPU/GPU reflections, and source occlusion.
 - `src/js/loops.js` and `cellular_analysis.js`: bounded particle loop search, GPU reductions/checkpoints, full-state and rendered verification.
 - `src/js/boundary_glsl.js`: shared antialiased inward border and transparent boundary coverage.
 - `src/js/ga_color.js`, `png.js`, and `video.js`: one copy of color data, PNG metadata, and MP4/WebM encoding for both modes.
@@ -118,6 +127,6 @@ python3 -m http.server 8173 --bind 127.0.0.1
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8173/dist/index.html node tests/unified.cjs
 ```
 
-Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks.
+Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
 
 ≈ Built by [Caleb Madrigal](https://gods.art) ≈

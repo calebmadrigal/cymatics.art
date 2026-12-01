@@ -1,12 +1,13 @@
 // Candidate periods follow source phase. Every accepted loop is checked on the
 // full displacement/velocity grid, then rendered through the selected color map.
+import { wall_clearance } from './walls.js';
 import { rotated_sources, world_cell, cell_index } from './cellular.js';
 export function source_period(cfg,maximum,domain=null){
     if(cfg.sourcesPlaying===false)return 0;
     const rates=rotated_sources(cfg).filter(source=>{
         if(!source.amplitude)return false;
         if(!domain)return true;
-        const p=world_cell(source,domain),i=cell_index(p.x,p.y,domain);return i>=0&&domain.mask[i];
+        const p=world_cell(source,domain),i=cell_index(p.x,p.y,domain);return i>=0&&domain.mask[i]&&(!domain.interior||wall_clearance(source,domain)>0);
     }).map(s=>s.frequency*s.phase_multiplier/cfg.steps).filter(rate=>Math.abs(rate-Math.round(rate))>1e-12);
     if(!rates.length)return 0;
     for(let period=2;period<=maximum;period++)if(rates.every(rate=>Math.abs(period*rate-Math.round(period*rate))<=1e-7))return period;

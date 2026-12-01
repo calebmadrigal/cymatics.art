@@ -3,7 +3,8 @@ import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
 import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
-    rotated_sources, world_cell, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
+    rotated_sources, world_cell, cell_world, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
+import { wall_points, wall_capsules, capsule_distance, validate_walls, simplify_stroke, MAX_WALL_ITEMS, MAX_WALL_SEGMENTS } from './walls.js';
 import { find_particle_loop } from './loops.js';
 import { create_system } from './cellular_glsl.js';
 import { default_config as continuous_defaults, validate_resonator, config_with_patch, build_sources, rotated_resonators, inside_boundary, reflection_limit, phase_at_step, BOUNDARIES as CONTINUOUS_BOUNDARIES } from './cymatics.js';
@@ -29,7 +30,7 @@ let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, 
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null;
 let loopBusy=false,loopController=null,loopSession=null,appliedLoop=null,loopPreviewFrame=null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
-const physicalKeys = ['waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
+const physicalKeys = ['walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
 function physical_key(cfg) { return JSON.stringify(physicalKeys.map(name=>cfg[name])); }
 function continuous_key(cfg) { return JSON.stringify(['waves_list','resonatorRotationDegrees','boundary','radius','sides','boundaryRotationDegrees','boundaryWidth','boundaryHeight','maxReflections'].map(key=>cfg[key])); }
@@ -121,8 +122,8 @@ function set_switch(id,value) { $(id).setAttribute('aria-checked',String(value))
 for(const name of Object.keys(matplotlibColorData).sort((a,b)=>a.localeCompare(b))) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('colorMap').append(option); }
 for(const name of CELL_RULES) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('cellRule').append(option); }
 
-function update_position_preview(cfg) {
-    const preview = $('resonatorCanvas'), ctx = preview.getContext('2d');
+function update_position_preview(cfg,{preview=$('resonatorCanvas'),caption=$('resonatorCaption'),extent:fixedExtent=null,selectedWall=-1}={}) {
+    const ctx=preview.getContext('2d'),items=mode==='particles'?(cfg.walls_list||[]):[],capsules=mode==='particles'?wall_capsules(items,renderer.domain,world_cell,cell_world):[];
     const bounds = preview.getBoundingClientRect();
     const cssWidth = bounds.width - 2 * preview.clientLeft, cssHeight = bounds.height - 2 * preview.clientTop;
     if (cssWidth <= 0 || cssHeight <= 0) return;
@@ -133,7 +134,7 @@ function update_position_preview(cfg) {
     const displayScale = Math.min(cssWidth / 480, cssHeight / 340);
     const w = cssWidth / displayScale, h = cssHeight / displayScale;
     ctx.setTransform(preview.width / w, 0, 0, preview.height / h, 0, 0);
-    const extent = Math.max(['Rectangle','Ellipse'].includes(cfg.boundary) ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y)), 1) * 1.2;
+    const extent = fixedExtent ?? Math.max(['Rectangle','Ellipse'].includes(cfg.boundary) ? Math.hypot(cfg.boundaryWidth, cfg.boundaryHeight) / 2 : cfg.boundary === 'None' ? 0 : cfg.radius, ...cfg.waves_list.map(r => Math.hypot(r.x, r.y)), ...items.flatMap(w=>wall_points(w).map(p=>Math.hypot(p.x,p.y))), 1) * 1.2;
     const scale = Math.min(w, h) / (2 * extent);
     const xy = p => [w / 2 + p.x * scale, h / 2 - p.y * scale];
     ctx.clearRect(0, 0, w, h);
@@ -153,9 +154,14 @@ function update_position_preview(cfg) {
         ctx.closePath(); ctx.fill();
     }
     if(cfg.boundaryBorderWidth>0) ctx.stroke();
+    for(const [index,item]of items.entries()){
+        const parts=wall_capsules([item],renderer.domain,world_cell,cell_world);ctx.strokeStyle=ctx.fillStyle=index===selectedWall?'#2563eb':cfg.boundaryBorderColor;ctx.lineWidth=Math.max(renderer.domain.cellSize*scale,3/displayScale);ctx.lineCap='round';ctx.lineJoin='round';
+        for(const wall of parts){ctx.beginPath();if(wall.ax===wall.bx&&wall.ay===wall.by){ctx.arc(...xy({x:wall.ax,y:wall.ay}),Math.max(renderer.domain.cellSize*scale/2,2.5/displayScale),0,TAU);ctx.fill();}else{ctx.moveTo(...xy({x:wall.ax,y:wall.ay}));ctx.lineTo(...xy({x:wall.bx,y:wall.by}));ctx.stroke();}}
+    }
+    ctx.lineCap='butt';
     let outside = 0;
     (mode==='particles'?rotated_sources(cfg):rotated_resonators(cfg)).forEach((r, i) => {
-        const [x, y] = xy(r), isInside = (() => { if(mode==='continuous') return inside_boundary(r,scene.geometry,cfg.radius); const c=world_cell(r,renderer.domain),i=cell_index(c.x,c.y,renderer.domain); return i>=0&&renderer.domain.mask[i]; })();
+        const [x, y] = xy(r), isInside = (() => { if(mode==='continuous') return inside_boundary(r,scene.geometry,cfg.radius); const c=world_cell(r,renderer.domain),i=cell_index(c.x,c.y,renderer.domain); return i>=0&&inside_boundary(r,scene.geometry,cfg.radius)&&capsules.every(w=>capsule_distance(r,w)>renderer.domain.cellSize/2); })();
         if (!isInside) outside++;
         if (i === selectedIndex) {
             ctx.beginPath(); ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.arc(x, y, 11, 0, TAU); ctx.stroke();
@@ -165,7 +171,8 @@ function update_position_preview(cfg) {
         ctx.font = '18px ui-sans-serif, system-ui'; ctx.fillText(String(i + 1), x + 9, y - 8);
     });
     ctx.fillStyle = '#9ca3af'; ctx.font = '16px ui-monospace, monospace'; ctx.fillText('0', w / 2 + 6, h / 2 + 19);
-    $('resonatorCaption').textContent = outside ? `${outside} source${outside === 1 ? '' : 's'} outside the boundary (red).` : 'Wave source positions · centered at (0, 0)';
+    if(caption) caption.textContent = outside ? `${outside} source${outside === 1 ? '' : 's'} outside the active area or on a wall (red).` : 'Wave source positions · centered at (0, 0)';
+    return {extent,pointAt(clientX,clientY){const bounds=preview.getBoundingClientRect(),px=(clientX-bounds.left-preview.clientLeft)/displayScale,py=(clientY-bounds.top-preview.clientTop)/displayScale;return {x:(px-w/2)/scale,y:(h/2-py)/scale};}};
 }
 
 function update_color_preview(cfg) {
@@ -206,7 +213,7 @@ function sync_ui(cfg) {
         $('boundaryHint').textContent=cfg.boundary==='None'?'Unbounded waves · no reflections.':cfg.boundary==='Binary Split'?'Parallel walls · rotate around the origin.':cfg.boundary==='Circle'?'Circular wall · 64-segment reflection model.':cfg.boundary==='Ellipse'?'Elliptical wall · 64-segment reflection model. Width and height are measured before rotation.':'Radius is measured from center to vertices; rectangles and ellipses use width and height.';
     }
     $('customSides').hidden=cfg.boundary!=='Custom'; $('rectangleDimensions').hidden=!['Rectangle','Ellipse'].includes(cfg.boundary); $('radiusField').hidden=['Rectangle','Ellipse'].includes(cfg.boundary);
-    $('radius').disabled=cfg.boundary==='None';$('boundaryRotationDegrees').disabled=cfg.boundary==='None'; $('reflectionPower').disabled=cfg.boundary==='None';
+    $('radius').disabled=cfg.boundary==='None';$('boundaryRotationDegrees').disabled=cfg.boundary==='None'; $('reflectionPower').disabled=cfg.boundary==='None'&&!(particle&&cfg.walls_list.length);
     const playing=particle?cfg.playing:cfg.phaseMode==='animated';
     $('playPauseButton').setAttribute('aria-label',playing?'Pause':'Play'); $('playPauseButton').title=playing?'Pause':'Play'; $('playPauseButton').setAttribute('aria-pressed',String(playing));
     $('pauseIcon').toggleAttribute('hidden',!playing); $('playIcon').toggleAttribute('hidden',playing);
@@ -219,6 +226,7 @@ function sync_ui(cfg) {
     }
     $('addResonatorButton').disabled=cfg.waves_list.length>=MAX_SOURCES; $('editResonatorButton').disabled=!cfg.waves_list.length;$('removeResonatorButton').disabled=!cfg.waves_list.length;
     if(particle) {
+    $('wallsSummary').textContent=cfg.walls_list.length?`${cfg.walls_list.length} interior wall item${cfg.walls_list.length===1?'':'s'}`:'No interior walls';
     const nextPointsKey=JSON.stringify(cfg.starting_points);
     if(nextPointsKey!==pointsKey) {
         pointsKey=nextPointsKey; pointIndex=Math.max(0,Math.min(pointIndex,cfg.starting_points.length-1));
@@ -308,6 +316,81 @@ for (const dialog of document.querySelectorAll('dialog')) {
     });
 }
 
+
+// The wall modal edits a draft; only Apply changes the live particle simulation.
+let wallsDraft=null,wallsSelection=-1,wallsUndo=[],wallsExtent=null,wallsMapping=null,wallsGesture=null;
+function wall_draft_config(){return {...config.get(),walls_list:wallsDraft||[]};}
+function draw_walls_editor(){
+    if(!wallsDraft||!$('wallsModal').open)return;
+    let list=wallsDraft;
+    if(wallsGesture?.points.length){const p=wallsGesture.points;list=wallsGesture.tool==='points'?[...list,...p.map(point=>({type:'point',...point}))]:[...list,p.length===1?{type:'point',...p[0]}:{type:'stroke',points:p}];}
+    wallsMapping=update_position_preview({...wall_draft_config(),walls_list:list},{preview:$('wallsCanvas'),caption:null,extent:wallsExtent,selectedWall:wallsGesture?list.length-1:wallsSelection});
+    if(wallsExtent===null)wallsExtent=wallsMapping?.extent||10;
+}
+function sync_walls_list(){
+    $('wallsList').replaceChildren(...wallsDraft.map((wall,i)=>{const option=document.createElement('option'),n=value=>+value.toFixed(3);option.value=i;option.textContent=wall.type==='point'?`${i+1}. Point (${n(wall.x)}, ${n(wall.y)})`:wall.type==='line'?`${i+1}. Line (${n(wall.x1)}, ${n(wall.y1)}) → (${n(wall.x2)}, ${n(wall.y2)})`:`${i+1}. Stroke · ${wall.points.length} points`;return option;}));
+    wallsSelection=Math.min(wallsSelection,wallsDraft.length-1);$('wallsList').value=wallsSelection;
+    $('removeWallButton').disabled=wallsSelection<0;$('updateWallButton').disabled=wallsSelection<0||wallsDraft[wallsSelection]?.type==='stroke';$('undoWallButton').disabled=!wallsUndo.length;$('clearWallsButton').disabled=!wallsDraft.length;
+    const segments=wallsDraft.reduce((n,w)=>n+(w.type==='stroke'?w.points.length-1:1),0);$('wallsBudget').textContent=`${wallsDraft.length} / ${MAX_WALL_ITEMS} items · ${segments} / ${MAX_WALL_SEGMENTS} points/segments`;
+    draw_walls_editor();
+}
+function set_walls_draft(next,remember=true){
+    const valid=validate_walls(next);
+    if(remember){wallsUndo.push(structuredClone(wallsDraft));if(wallsUndo.length>40)wallsUndo.shift();}
+    wallsDraft=valid;$('wallsError').textContent='';sync_walls_list();
+}
+function sync_wall_coordinates(){const line=$('wallCoordinateType').value==='line';$('wallLineEnd').hidden=!line;for(const input of $('wallLineEnd').querySelectorAll('input'))input.disabled=!line;$('wallStartXLabel').textContent=line?'Starting X':'X';$('wallStartYLabel').textContent=line?'Starting Y':'Y';}
+function coordinate_wall(){
+    const number=id=>{const input=$(id);if(!input.value||!input.checkValidity())throw new Error('Complete each wall coordinate with a finite number.');return Number(input.value);};
+    const x=number('wallX'),y=number('wallY');return $('wallCoordinateType').value==='line'?{type:'line',x1:x,y1:y,x2:number('wallEndX'),y2:number('wallEndY')}:{type:'point',x,y};
+}
+$('wallsButton').addEventListener('click',()=>{
+    if(mode!=='particles')return;
+    wallsDraft=structuredClone(config.get().walls_list);wallsSelection=-1;wallsUndo=[];wallsExtent=null;wallsGesture=null;$('wallsError').textContent='';sync_wall_coordinates();open_dialog('wallsModal');sync_walls_list();
+});
+$('wallCoordinateType').addEventListener('change',sync_wall_coordinates);
+$('addWallButton').addEventListener('click',()=>{const previous=wallsSelection;try{const wall=coordinate_wall();wallsSelection=wallsDraft.length;set_walls_draft([...wallsDraft,wall]);wallsExtent=null;draw_walls_editor();}catch(error){wallsSelection=previous;$('wallsError').textContent=error.message;}});
+$('updateWallButton').addEventListener('click',()=>{try{if(wallsSelection<0)return;const list=[...wallsDraft];list[wallsSelection]=coordinate_wall();set_walls_draft(list);}catch(error){$('wallsError').textContent=error.message;}});
+$('wallsList').addEventListener('change',()=>{
+    wallsSelection=Number($('wallsList').value);const wall=wallsDraft[wallsSelection];if(wall&&wall.type!=='stroke'){$('wallCoordinateType').value=wall.type;$('wallX').value=wall.type==='point'?wall.x:wall.x1;$('wallY').value=wall.type==='point'?wall.y:wall.y1;if(wall.type==='line'){$('wallEndX').value=wall.x2;$('wallEndY').value=wall.y2;}sync_wall_coordinates();}sync_walls_list();
+});
+$('removeWallButton').addEventListener('click',()=>{if(wallsSelection>=0)set_walls_draft(wallsDraft.filter((_,i)=>i!==wallsSelection));});
+$('undoWallButton').addEventListener('click',()=>{if(wallsUndo.length){wallsDraft=wallsUndo.pop();wallsSelection=-1;sync_walls_list();}});
+$('clearWallsButton').addEventListener('click',()=>{wallsSelection=-1;set_walls_draft([]);});
+for(const [id,factor]of [['wallsZoomIn',1/1.5],['wallsZoomOut',1.5]])$(id).addEventListener('click',()=>{wallsExtent=Math.max(.001,Math.min(2e6,(wallsExtent||10)*factor));draw_walls_editor();});
+$('wallsHome').addEventListener('click',()=>{wallsExtent=null;draw_walls_editor();});
+$('wallsCanvas').addEventListener('pointerdown',event=>{
+    if(event.button!==0||!wallsDraft||!wallsMapping||wallsGesture)return;
+    event.preventDefault();$('wallsCanvas').setPointerCapture(event.pointerId);const point=wallsMapping.pointAt(event.clientX,event.clientY);wallsGesture={pointer:event.pointerId,tool:$('wallDrawTool').value,points:[point],mapping:wallsMapping};draw_walls_editor();
+});
+$('wallsCanvas').addEventListener('pointermove',event=>{
+    if(!wallsMapping)return;const mapping=wallsGesture?.mapping||wallsMapping,point=mapping.pointAt(event.clientX,event.clientY);$('wallsCoordinates').textContent=`x: ${point.x.toFixed(3)} · y: ${point.y.toFixed(3)}`;
+    if(!wallsGesture||wallsGesture.pointer!==event.pointerId)return;
+    const points=wallsGesture.points,last=points.at(-1),minimum=(renderer?.domain.cellSize||.1)*.25;
+    if(wallsGesture.tool==='line'){if(points.length===1)points.push(point);else points[1]=point;}
+    else if(Math.hypot(point.x-last.x,point.y-last.y)>minimum&&points.length<8192)points.push(point);
+    draw_walls_editor();
+});
+function finish_wall_gesture(event,cancel=false){
+    if(!wallsGesture||wallsGesture.pointer!==event.pointerId)return;
+    const gesture=wallsGesture;wallsGesture=null;
+    if(cancel){draw_walls_editor();return;}
+    try{
+        const points=simplify_stroke(gesture.points,(renderer?.domain.cellSize||.1)*.2);let added;
+        if(gesture.tool==='points'){const used=new Set();added=gesture.points.filter(p=>{const c=world_cell(p,renderer.domain),key=c.x+','+c.y;if(used.has(key))return false;used.add(key);return true;}).map(p=>({type:'point',...p}));}
+        else if(points.length===1||points.every(p=>Math.hypot(p.x-points[0].x,p.y-points[0].y)<(renderer?.domain.cellSize||.1)*.15))added=[{type:'point',...points[0]}];
+        else if(gesture.tool==='line')added=[{type:'line',x1:points[0].x,y1:points[0].y,x2:points.at(-1).x,y2:points.at(-1).y}];
+        else added=[{type:'stroke',points}];
+        wallsSelection=wallsDraft.length;set_walls_draft([...wallsDraft,...added]);
+    }catch(error){$('wallsError').textContent=error.message;draw_walls_editor();}
+}
+$('wallsCanvas').addEventListener('pointerup',event=>finish_wall_gesture(event));$('wallsCanvas').addEventListener('pointercancel',event=>finish_wall_gesture(event,true));
+$('wallsForm').addEventListener('submit',event=>{
+    event.preventDefault();try{if(wallsGesture)throw new Error('Finish the current stroke before applying.');const list=validate_walls(wallsDraft),changed=JSON.stringify(list)!==JSON.stringify(config.get().walls_list);update_config({walls_list:list});$('wallsModal').close();toast(changed?'Walls applied. The simulation restarted at Step 0.':'Walls are unchanged.');}catch(error){$('wallsError').textContent=error.message;}
+});
+$('wallsCoordinatesForm').addEventListener('submit',event=>event.preventDefault());
+$('wallsModal').addEventListener('close',()=>{wallsGesture=null;wallsDraft=null;wallsUndo=[];wallsMapping=null;});
+new ResizeObserver(draw_walls_editor).observe($('wallsCanvas'));
 
 let kernelDraft=null;
 $('editKernelButton').addEventListener('click',()=>{

@@ -271,9 +271,15 @@ Implement the Find seamless loop feature in the particle video save options as p
 Add a Boundary Border Width field below Boundary Border Color for both modes. Default to 2 pixels, and allow 0 to hide the border. Move border color and border width fields to the bottom of the border section. Bump to version 3.0.3.
 
 
+## Prompt 30 (executed on ChatGPT Sol 6.1 on 2026-11-30)
+
+Add the bottom of the boundaries section, create a button that says Walls. When pressed, it opens a Walls modal that allows users to draw individual points free hand, or add points or lines by specifying their coordinates. These walls should be rendered on the visual boundary preview (both in the modal and on the main sidebar). These walls should act the same as the boundary walls. The difference is these can be inside the boundary. This should only be for particle mode. Ask if you have any clarifying questions. Bump to version 3.1.0.
+
+
+
 TODO:
-* Add the ability to draw additional boundaries (called Walls).
-* Ability to draw by hand?
+* Triangle, square, and sawtooth waves for particle mode?
+* Ability to draw by hand for values?
 
 
 
