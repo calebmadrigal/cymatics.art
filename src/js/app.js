@@ -938,13 +938,13 @@ $('copyShareButton').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('shareURL').value); toast('Link copied.'); }
     catch { $('shareURL').focus(); $('shareURL').select(); toast('Select and copy the link with ⌘C / Ctrl+C.'); }
 });
-function save_html(filename) {
-    const json = JSON.stringify(export_config()).replace(/</g, '\\u003c');
+function save_html(filename, includeConfig = true) {
+    const json = includeConfig ? JSON.stringify(export_config()).replace(/</g, '\\u003c') : 'null';
     const html = offlineDocument.replace(/(<script id="savedConfig" type="application\/json">)[\s\S]*?(<\/script>)/, (_, start, end) => start + json + end);
     download_blob(new Blob([html], { type: 'text/html' }), filename);
 }
 $('downloadAppButton').addEventListener('click', () => {
-    save_html(`Cymatics.art_${APP_VERSION}.html`); toast('Downloaded an offline copy with this pattern.');
+    save_html(`Cymatics.art_${APP_VERSION}.html`, false); toast('Downloaded the app with default settings.');
 });
 $('saveJsonButton').addEventListener('click', () => download_blob(new Blob([JSON.stringify(export_config(), null, 4)], { type: 'application/json' }), 'Cymatics.art.json'));
 

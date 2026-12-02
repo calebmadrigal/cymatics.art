@@ -316,4 +316,9 @@ Change the default smoothing to 75, and make the default boundary hexagon of rad
 Remove the Next Step button (below the play/pause button) from the main display area controls.
 
 
+## Prompt 38 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Change the logic so that the top-level download app button no longer stores the current configuration in it (to save on the file size). Bump to version 3.4.1.
+
+
 

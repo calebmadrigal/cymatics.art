@@ -194,7 +194,7 @@
 <body>
     <header>
         <div class="brand-group"><h1 class="logo"><a href="https://cymatics.art">Cymatics.art</a></h1>
-            <button id="downloadAppButton" title="Download offline copy of Cymatics.art" aria-label="Download offline copy">
+            <button id="downloadAppButton" title="Download Cymatics.art with default settings" aria-label="Download offline copy">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
             </button>
             <div class="mode simulation-mode"><span id="modeLabel">Particles</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Continuous mode" title="Particles (left) / Continuous (right)"><span></span></button></div>
@@ -412,7 +412,7 @@
     <dialog id="helpModal" aria-labelledby="helpTitle"><div class="modal-heading"><h2 id="helpTitle">Cymatics.art</h2><button class="close-modal" aria-label="Close">×</button></div><div class="modal-body">
         <p id="helpAttribution">Built by <a href="https://gods.art" target="_blank" rel="noopener">Caleb Madrigal</a> · Version <span id="appVersion"></span></p>
         <p><a href="https://cymatics.art">Cymatics.art</a> is a wave interference pattern generator with continuous and particle modes. It is <a href="https://gods.art" target="_blank" rel="noopener">my</a> way of sharing techniques developed over years of experimenting with wave patterns to make math art. It is similar to cymatics in look and feel.</p>
-        <p>This is a fully self-contained <a href="https://gods.art/articles/single_file_web_apps" target="_blank" rel="noopener">Single-File Web App</a>: download the entire app as one HTML file and run it offline.</p>
+        <p>This is a fully self-contained <a href="https://gods.art/articles/single_file_web_apps" target="_blank" rel="noopener">Single-File Web App</a>: download the entire app as one HTML file and run it offline. The top-bar Download button saves the app with default settings. To include your current pattern and particle state, choose Save → App (HTML).</p>
         <h2 id="helpDocumentationHeading">Help</h2>
         <h3>Continuous / Particles</h3><p>The switch beside Download changes simulation mode: Particles on the left (the default), Continuous on the right. Each mode remembers its own settings, view, colors, and state. Continuous mode evaluates wave equations with reflected paths. Particle mode evolves cell displacement and velocity using a cellular rule; square and hexagonal cells are available.</p>
         <h3>Controls</h3><p>Choose Continuous or Particles with the switch beside Download in the top bar. The sidebar Basic/Advanced switch changes which controls are shown, while retaining all settings and particle motion. Basic hides detailed color adjustments in both modes; Continuous also hides Combine operator and Maximum reflections. Particles also hides Phase steps, Source radius, Starting Arrangement, and Cell Rules. Advanced shows all controls for the current mode.</p>
