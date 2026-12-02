@@ -276,12 +276,24 @@ Add a Boundary Border Width field below Boundary Border Color for both modes. De
 Add the bottom of the boundaries section, create a button that says Walls. When pressed, it opens a Walls modal that allows users to draw individual points free hand, or add points or lines by specifying their coordinates. These walls should be rendered on the visual boundary preview (both in the modal and on the main sidebar). These walls should act the same as the boundary walls. The difference is these can be inside the boundary. This should only be for particle mode. Ask if you have any clarifying questions. Bump to version 3.1.0.
 
 
+## Prompt 31 (executed on ChatGPT Sol 6.1 on 2026-12-01)
 
-TODO:
-* Triangle, square, and sawtooth waves for particle mode?
-* Ability to draw by hand for values?
+Add logic to the save dialog to save an HTML file (which saves the current configuration into the HTML file (as the current download functionality does). Bump to version 3.1.1.
 
 
+## Prompt 32 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Add a feature to the particle version of cymatics.art which allows freehand drawing of wave sources (a new option under arrangement).
+
+
+## Prompt 33 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Add freehand drawing to continuous mode also. Bump to version 3.2.0
+
+
+## Prompt 34 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Move the Continuous/Particle switch to the top nav bar (to the right of the download app button). And bring back the Basic/Advanced slider on the left nav bar. Under Continuous mode, Basic mode should hide the Combine operator, the Max reflections, Color start, Color cycles, and Hue, Saturation, and Luminosity controls. In particle mode, Basic mode should hide Phase steps, Source radius (cells), the entire Starting Arrangement section, the entire Cell rules section, and the Color start, color cycles, Hue shift, Saturation, Luminosity sliders. Bump to version 3.3.0.
 
 
 

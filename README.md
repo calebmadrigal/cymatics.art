@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.2.0 — continuous and particle wave art
+Cymatics.art 3.3.0 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -57,6 +57,7 @@ Official references: [Workers Static Assets configuration](https://developers.cl
 
 The **Continuous / Particles** switch sits at the top of the sidebar. Both modes share the source list, position preview, boundary and color controls, camera navigation, fullscreen, dialogs, file handling, and video encoder. Each mode remembers its own settings and camera; switching away freezes its animation, and switching back resumes its existing state. The default mode is Continuous.
 
+- **Controls:** the Continuous/Particles switch sits beside Download in the top bar. Basic/Advanced in the sidebar changes visibility without changing either simulation or its stored settings. Basic hides Color Start, Color Cycles, Hue Shift, Saturation, and Luminosity in both modes; Continuous additionally hides Combine operator and Maximum reflections, while Particles hides Phase steps, Source radius, Starting Arrangement, and Cell Rules. Advanced exposes all controls for the selected mode. The source list remains available in both detail levels.
 - **Wave Sources:** the list always shows. Add opens a modal with Single Source, Circle of Sources, Line of Sources, and Freehand Sources in both modes. Freehand drawing places sources at adjustable spacing along each stroke; clicks add individual sources. Undo stroke, Clear drawing, zoom, and Fit operate on the draft, with a live preview of existing sources, boundaries, and particle walls. Apply adds the drawn sources using the selected wave settings; Cancel/Escape discards the drawing. Circle adds uniformly spaced sources around a center at a chosen distance and rotation. A line includes both endpoints, with evenly spaced sources between them. One circle source sits at its center; one line source sits at its start. Additions append to the list, with a maximum of 32 sources. Edit and Remove act on the selected source, including the last one. Empty source lists are allowed in both modes. Rotation turns the arrangement while retaining stored X/Y coordinates.
 - **Continuous:** sinc, sine, square, sawtooth, and triangle sources; `+`, `-`, `*`, `/` combine operators; Fixed or Animated phase, Steps, Speed, Fuzzy Level, and budgeted reflected paths. Phase = global phase × Phase Multiplier + Phase Offset.
 - **Particles:** additive sine forces with adjustable source footprint, full simulation Play/Pause, Single step, Restart, and a separate Wave sources playing switch. Source-only pause freezes force and the source phase clock while existing motion continues. Speed controls cellular steps per second; Phase steps controls the source clock period. Step appears at the bottom right.
@@ -74,7 +75,7 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.2.0**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.3.0**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
 Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with the current configuration, using the same state capture as the top-bar Download app button. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 

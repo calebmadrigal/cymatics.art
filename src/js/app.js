@@ -20,6 +20,7 @@ const offlineDocument = '<!DOCTYPE html>\n' + document.documentElement.outerHTML
 const config = map(continuous_defaults());
 const canvases = { continuous: $('mainCanvas'), particles: $('particleCanvas') };
 let mode = 'continuous', canvas = canvases.continuous;
+let advancedMode = false;
 let sessions = null;
 sessions = make_sessions(default_document());
 function make_sessions(doc) {
@@ -185,6 +186,14 @@ function update_color_preview(cfg) {
 }
 
 
+// Control detail changes visibility only, without resetting either simulation.
+function sync_control_visibility() {
+    for(const element of document.querySelectorAll('[data-mode], [data-advanced]')) {
+        const advancedOnly=element.hasAttribute('data-advanced')&&(!element.dataset.advanced||element.dataset.advanced===mode);
+        element.hidden=!!(element.dataset.mode&&element.dataset.mode!==mode)||(!advancedMode&&advancedOnly);
+    }
+    set_switch('advancedModeToggle',advancedMode);$('controlsModeLabel').textContent=advancedMode?'Advanced':'Basic';
+}
 function sync_ui(cfg) {
     for(const input of document.querySelectorAll('[data-config]')) {
         if(!Object.hasOwn(cfg,input.dataset.config)) continue;
@@ -193,7 +202,7 @@ function sync_ui(cfg) {
     }
     for(const button of document.querySelectorAll('[data-switch]')) if(Object.hasOwn(cfg,button.dataset.switch)) set_switch(button.id,cfg[button.dataset.switch]);
     const particle=mode==='particles';
-    for(const element of document.querySelectorAll('[data-mode]')) element.hidden=element.dataset.mode!==mode;
+    sync_control_visibility();
     set_switch('modeToggle',particle);$('modeLabel').textContent=particle?'Particles':'Continuous';
     const names=particle?PARTICLE_BOUNDARIES.filter(name=>name!=='Binary Split'):CONTINUOUS_BOUNDARIES;
     if($('boundary').dataset.boundaryMode!==mode) {
@@ -274,6 +283,7 @@ for(const input of document.querySelectorAll('[data-config]')) {
 }
 for(const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click',()=>update_config({[button.dataset.switch]:!config.get()[button.dataset.switch]}));
 $('playPauseButton').addEventListener('click',()=>update_config(mode==='particles'?{playing:!config.get().playing}:{phaseMode:config.get().phaseMode==='animated'?'fixed':'animated'}));
+$('advancedModeToggle').addEventListener('click',()=>{advancedMode=!advancedMode;sync_control_visibility();});
 $('modeToggle').addEventListener('click',()=>{try{activate_mode(mode==='continuous'?'particles':'continuous');}catch(error){toast(error.message);}});
 document.querySelectorAll('[name=phaseMode]').forEach(radio=>radio.addEventListener('change',()=>update_config({phaseMode:radio.value})));
 $('cellShapeToggle').addEventListener('click',()=>update_config({cellShape:config.get().cellShape==='hexagon'?'square':'hexagon'}));

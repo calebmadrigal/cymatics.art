@@ -148,10 +148,16 @@
         #shareURL { min-height: 105px; resize: vertical; font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
         #dropZone { display: block; padding: 28px 16px; text-align: center; border: 2px dashed #9ca3af; border-radius: 6px; margin: 18px 0; cursor: pointer; }
         #dropZone.drag-over { border-color: #3b82f6; background: #eff6ff; }
+        @media (min-width: 768px) and (max-width: 1023px) {
+            nav { gap: 4px; }
+            nav button span { display: none; }
+        }
         @media (max-width: 767px) {
             header { padding-right: 6px; }
-            .logo { font-size: 26px; }
-            .brand-group { gap: 3px; }
+            .logo { font-size: 24px; padding-left: 4px; }
+            .brand-group { gap: 3px; min-width: 0; }
+            .simulation-mode { flex-direction: column; gap: 3px; margin: 0 4px; width: 65px; flex-shrink: 0; font-size: 11px; line-height: 1; }
+            #downloadAppButton { padding: 8px; }
             header button { padding: 10px; }
             nav { display: none; position: absolute; top: 64px; right: 0; width: 142px; padding: 8px; background: #1f2937; border-radius: 0 0 0 6px; box-shadow: 0 6px 18px #0003; }
             nav.menu-open { display: flex; flex-direction: column; gap: 0; }
@@ -171,6 +177,12 @@
             #errorBanner { max-width: calc(100% - 72px); left: 10px; transform: none; }
             .row { gap: 12px; }
         }
+        @media (max-width: 359px) {
+            .logo { font-size: 20px; }
+            header { padding-left: 6px; }
+            header button { padding: 8px; }
+            .simulation-mode { width: 60px; margin: 0 2px; }
+        }
         @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
         body.fullscreen-mode header, body.fullscreen-mode #controlPanel, body.fullscreen-mode #openControlPanelButton { display: none !important; }
         body.fullscreen-mode main { inset: 0; }
@@ -184,6 +196,7 @@
             <button id="downloadAppButton" title="Download offline copy of Cymatics.art" aria-label="Download offline copy">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
             </button>
+            <div class="mode simulation-mode"><span id="modeLabel">Continuous</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Particle mode"><span></span></button></div>
         </div>
         <nav id="navigation" aria-label="Main navigation"><button id="showShareButton" data-action="share" title="Share"><span>Share</span><svg class="w-5 h-5" fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500">
                             <path style="fill: none; stroke: rgb(255, 255, 255); stroke-linecap: round; stroke-width: 40px;" d="M 71.335 351.263 C 71.335 351.263 220.824 546.123 425.655 354.919"/>
@@ -203,7 +216,7 @@
     </header>
     <aside id="controlPanel" aria-label="Cymatics controls">
         <div class="panel-top"><button id="hideControlPanelButton" title="Hide controls" aria-label="Hide controls" aria-controls="controlPanel" aria-expanded="true"><svg class="sidebar-chevron" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-            <div class="mode"><span id="modeLabel">Continuous</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Particle mode"><span></span></button></div>
+            <div class="mode"><span id="controlsModeLabel">Basic</span><button id="advancedModeToggle" class="switch" type="button" role="switch" aria-checked="false" aria-label="Advanced controls"><span></span></button></div>
         </div>
         <div class="sidebar-content">
             <section data-mode="continuous" id="phaseControls" aria-labelledby="phaseHeading"><h2 id="phaseHeading">Phase</h2>
@@ -220,17 +233,17 @@
                 <div class="button-row"><button id="addResonatorButton">Add</button><button id="editResonatorButton">Edit</button><button id="removeResonatorButton">Remove</button></div>
                 </div>
                 <label class="field">Rotation (degrees)<input id="resonatorRotationDegrees" data-config="resonatorRotationDegrees" type="number" step="any" min="-36000" max="36000"></label>
-                <label class="field" data-mode="continuous">Combine operator<select id="combineOperator" data-config="combineOperator"><option>+</option><option>-</option><option>*</option><option>/</option></select></label>
+                <label class="field" data-mode="continuous" data-advanced>Combine operator<select id="combineOperator" data-config="combineOperator"><option>+</option><option>-</option><option>*</option><option>/</option></select></label>
                 <div id="phaseTiming">
                     <label class="field">Speed (steps / second)<input id="speed" data-config="speed" type="number" step="any" min="0.1" max="240"></label>
-                <label class="field">Phase steps<input id="steps" data-config="steps" type="number" step="1" min="1" max="10000"></label>
+                <label class="field" data-advanced="particles">Phase steps<input id="steps" data-config="steps" type="number" step="1" min="1" max="10000"></label>
 </div>
                 <div id="particleTiming" data-mode="particles"></div>
                 <div data-mode="particles">
                     <div class="switch-row"><span id="sourcesPlayingLabel">Wave sources playing</span><button id="sourcesPlaying" data-switch="sourcesPlaying" class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="sourcesPlayingLabel"><span></span></button></div>
                 <p class="hint">Turn off to pause source force and phase while existing waves continue.</p>
-                <label class="field">Source radius (cells)<input id="sourceRadius" data-config="sourceRadius" type="number" step="any" min="0" max="12"></label>
-                <p class="hint">Sine sources add force to the cells. A small circular footprint makes rounded ripples.</p>
+                <label class="field" data-advanced>Source radius (cells)<input id="sourceRadius" data-config="sourceRadius" type="number" step="any" min="0" max="12"></label>
+                <p class="hint" data-advanced>Sine sources add force to the cells. A small circular footprint makes rounded ripples.</p>
 </div>
                 <p class="hint"><output id="currentPhase"></output></p>
             </section>
@@ -240,7 +253,7 @@
                 <label class="field" id="radiusField">Radius<input id="radius" data-config="radius" type="number" step="any" value="" min="0.001" max="10000" ></label>
                 <div id="rectangleDimensions" hidden><label class="field">Width<input id="boundaryWidth" data-config="boundaryWidth" type="number" step="any" min="0.001" max="10000"></label><label class="field">Height<input id="boundaryHeight" data-config="boundaryHeight" type="number" step="any" min="0.001" max="10000"></label></div>
                 <label class="field">Rotation (degrees)<input id="boundaryRotationDegrees" data-config="boundaryRotationDegrees" type="number" step="any" min="-36000" max="36000"></label>
-                <div data-mode="continuous">
+                <div data-mode="continuous" data-advanced>
                     <label class="field">Maximum reflections<input id="maxReflections" data-config="maxReflections" type="number" min="0" max="256" step="1" value="2"></label>
                 <p class="hint" id="reflectionBudgetHint" role="status"></p></div>
                 <div data-mode="particles">
@@ -253,14 +266,14 @@
                 <label class="field">Boundary Border Width (px)<input id="boundaryBorderWidth" data-config="boundaryBorderWidth" type="number" min="0" step="any" value="2"></label>
                 <div data-mode="particles"><button id="wallsButton" class="button" type="button">Walls</button><p id="wallsSummary" class="hint">No interior walls</p></div>
             </section>
-            <section data-mode="particles" aria-labelledby="startingHeading"><h2 id="startingHeading">Starting Arrangement</h2>
+            <section data-mode="particles" data-advanced aria-labelledby="startingHeading"><h2 id="startingHeading">Starting Arrangement</h2>
                 <label class="field">Default starting value<input id="defaultValue" data-config="defaultValue" type="number" step="any" min="-10000" max="10000"></label>
                 <label class="field" for="startingPointsList">Starting points</label><select id="startingPointsList" size="5" aria-label="Starting points"></select>
                 <div class="button-row"><button id="addPointButton">Add</button><button id="editPointButton">Edit</button><button id="removePointButton">Remove</button></div>
                 <div class="button-row"><button id="addCircleButton">Add circle…</button><button id="resetSimulationButton">Restart</button></div>
                 <p class="hint">Points set the nearest cell's starting displacement. All cells start with zero velocity. Editing the simulation restarts at Step 0.</p>
             </section>
-            <section data-mode="particles" aria-labelledby="rulesHeading"><h2 id="rulesHeading">Cell Rules</h2>
+            <section data-mode="particles" data-advanced aria-labelledby="rulesHeading"><h2 id="rulesHeading">Cell Rules</h2>
                 <div class="field"><span id="cellShapeLabel">Cell Shape</span><div class="cell-shape-control" role="group" aria-labelledby="cellShapeLabel"><span>Square</span><button id="cellShapeToggle" class="switch" type="button" role="switch" aria-label="Hexagonal cells" aria-checked="false"><span></span></button><span>Hexagon</span></div></div>
                 <label class="field">Cellular rule<select id="cellRule" data-config="cellRule"></select></label>
                 <div class="row" id="squareKernelDimensions"><label class="field">Kernel width<input id="kernelWidth" data-config="kernelWidth" type="number" min="1" max="15" step="1"></label><label class="field">Kernel height<input id="kernelHeight" data-config="kernelHeight" type="number" min="1" max="15" step="1"></label></div>
@@ -280,7 +293,7 @@
             </section>
             <section aria-labelledby="colorHeading"><h2 id="colorHeading">Color</h2>
                 <label class="field">Color map<select id="colorMap" data-config="colorMap"></select></label><canvas id="colorPreview" width="256" height="10" aria-label="Color map preview"></canvas>
-                <div class="switch-row"><span id="reverseColorLabel">Reverse Color</span><button id="reverseColor" data-switch="reverseColor" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="reverseColorLabel"><span></span></button></div><div class="switch-row"><span id="invertColorLabel">Invert Color</span><button id="invertColor" data-switch="invertColor" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="invertColorLabel"><span></span></button></div><label class="field range-field">Color Start<output id="colorStartDisplay"></output><input id="colorStart" data-config="colorStart" type="range" min="0" max="255" step="1"></label><label class="field">Color Cycles<input id="colorCycles" data-config="colorCycles" type="number" step="any" value="" min="0.01" max="100" ></label><label class="field range-field">Hue Shift<output id="hueShiftDegreesDisplay"></output><input id="hueShiftDegrees" data-config="hueShiftDegrees" type="range" min="-360" max="360" step="1"></label><label class="field range-field">Saturation<output id="saturationPercentDisplay"></output><input id="saturationPercent" data-config="saturationPercent" type="range" min="-100" max="100" step="1"></label><label class="field range-field">Luminosity<output id="luminosityPercentDisplay"></output><input id="luminosityPercent" data-config="luminosityPercent" type="range" min="-100" max="100" step="1"></label>
+                <div class="switch-row"><span id="reverseColorLabel">Reverse Color</span><button id="reverseColor" data-switch="reverseColor" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="reverseColorLabel"><span></span></button></div><div class="switch-row"><span id="invertColorLabel">Invert Color</span><button id="invertColor" data-switch="invertColor" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="invertColorLabel"><span></span></button></div><label class="field range-field" data-advanced>Color Start<output id="colorStartDisplay"></output><input id="colorStart" data-config="colorStart" type="range" min="0" max="255" step="1"></label><label class="field" data-advanced>Color Cycles<input id="colorCycles" data-config="colorCycles" type="number" step="any" value="" min="0.01" max="100" ></label><label class="field range-field" data-advanced>Hue Shift<output id="hueShiftDegreesDisplay"></output><input id="hueShiftDegrees" data-config="hueShiftDegrees" type="range" min="-360" max="360" step="1"></label><label class="field range-field" data-advanced>Saturation<output id="saturationPercentDisplay"></output><input id="saturationPercent" data-config="saturationPercent" type="range" min="-100" max="100" step="1"></label><label class="field range-field" data-advanced>Luminosity<output id="luminosityPercentDisplay"></output><input id="luminosityPercent" data-config="luminosityPercent" type="range" min="-100" max="100" step="1"></label>
                 <label class="field">Background Color<input id="backgroundColor" data-config="backgroundColor" type="color" value="#0e1116"></label>
             </section>
             <footer>≈ Built by <a href="https://gods.art" target="_blank" rel="noopener">Caleb Madrigal</a> ≈</footer>
@@ -400,6 +413,7 @@
         <p>This is a fully self-contained <a href="https://gods.art/articles/single_file_web_apps" target="_blank" rel="noopener">Single-File Web App</a>: download the entire app as one HTML file and run it offline.</p>
         <h2 id="helpDocumentationHeading">Help</h2>
         <h3>Continuous / Particles</h3><p>The switch at the top of the sidebar changes simulation mode. Each mode remembers its own settings, view, colors, and state. Continuous mode evaluates wave equations with reflected paths. Particle mode evolves cell displacement and velocity using a cellular rule; square and hexagonal cells are available.</p>
+        <h3>Controls</h3><p>Choose Continuous or Particles with the switch beside Download in the top bar. The sidebar Basic/Advanced switch changes which controls are shown, while retaining all settings and particle motion. Basic hides detailed color adjustments in both modes; Continuous also hides Combine operator and Maximum reflections. Particles also hides Phase steps, Source radius, Starting Arrangement, and Cell Rules. Advanced shows all controls for the current mode.</p>
         <h3>Wave Sources</h3><p>The source list is always available. Add a single source, a circle of sources, or a line between two endpoints. All additions append to the list, up to 32 sources total. In either mode, choose Add Freehand Sources to draw sources along strokes or click to place individual sources. Source spacing controls the distance between sources along each stroke; changing it resamples the drawing. Undo stroke removes the last stroke, and Clear drawing removes only the new drawing. The preview includes existing sources, the boundary, and any particle walls. Apply adds the sources; Cancel discards the drawing. A single-source circle is centered at its origin; a one-source line uses its starting point. Edit or remove selected sources, including the last one. An empty list produces a zero wave field. Rotation turns the entire arrangement around the origin.</p><p>Each source has position, amplitude, frequency, Phase Multiplier, and Phase Offset. Continuous mode also has a waveform and combine operator. Particle sources apply sine force rather than overwrite cells; Source radius spreads the force across nearby cells. Wave sources playing pauses only source force and phase while the cellular simulation continues.</p>
         <h3>Phase and playback</h3><p>Continuous mode has fixed or animated phase; Steps divides a complete 2π cycle, and Speed controls steps per second. A source's phase is global phase × Phase Multiplier + Phase Offset. In particle mode, Speed controls cellular steps and Phase steps sets the source clock period. Play/Pause freezes the whole simulation. Single step advances once; Restart resets the starting arrangement.</p>
         <h3>Boundary</h3><p>Choose a boundary, size, and rotation. None leaves continuous waves unbounded; particle mode uses damped edges of its finite grid. Continuous reflections mirror source paths and combine them using the selected operator; Maximum reflections is limited by a total path budget. Binary Split uses parallel walls. Circle and Ellipse reflections use a 64-segment approximation. Ellipse uses independent width and height, measured before boundary rotation.</p><p>Particle mode reflects motion using Reflection power (100% by default); values above 100% amplify returning waves. Size X/Y sets the lattice dimensions, subject to available graphics memory and hardware limits. Pentagram and Hexagram are available in particle mode.</p><p>Boundary Border Color and Width are at the bottom of Boundary. In particle mode, Walls opens a draft editor for connected freehand strokes, isolated points, and lines entered by coordinates. Apply commits the walls and restarts at Step 0; Cancel discards edits. Interior walls reflect from both sides using Reflection power, including wide-kernel paths. They also block Gaussian source footprints. Their positions stay in graph coordinates as the outer boundary rotates. The smooth outline defaults to black and 2 pixels wide; set its width to 0 to hide it.</p>
