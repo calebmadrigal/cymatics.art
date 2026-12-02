@@ -53,7 +53,7 @@ export function even_video_dimensions(width, height) {
 }
 
 export function video_filename(name, extension) {
-    const base = (name || '').trim().replace(/\.(png|mp4|webm)$/i, '') || 'Cymatics.art';
+    const base = (name || '').trim().replace(/\.(png|mp4|webm|html?)$/i, '') || 'Cymatics.art';
     return `${base}.${extension}`;
 }
 

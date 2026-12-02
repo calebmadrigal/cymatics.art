@@ -631,7 +631,7 @@ function crop_margin() {
 }
 
 function sync_crop_margin() {
-    const active = $('cropBoundary').checked && !!saveCropBounds;
+    const active = $('saveType').value !== 'html' && $('cropBoundary').checked && !!saveCropBounds;
     $('cropMarginOptions').hidden = !active;
     $('cropMargin').disabled = !active || saveBusy || loopBusy;
     $('cropMarginHint').textContent = $('saveType').value === 'video' ? 'Background pixels on each side, included in the video width and height.' : 'Transparent pixels on each side, included in the image width and height.';
@@ -707,6 +707,10 @@ function selected_video_plan() {
 
 async function update_save_summary() {
     const request = ++videoSummaryRequest;
+    if ($('saveType').value === 'html') {
+        $('saveImageButton').disabled = saveBusy || loopBusy;
+        return;
+    }
     const cropValid = validate_crop_margin();
     if ($('saveType').value !== 'video') {
         $('saveImageButton').disabled = saveBusy || loopBusy || !cropValid;
@@ -715,7 +719,7 @@ async function update_save_summary() {
     $('saveImageButton').disabled = true;
     if (!cropValid) { $('videoSummary').textContent = $('cropMarginError').textContent; return; }
     if (!video_supported()) {
-        $('videoSummary').textContent = 'Video export is unavailable in this browser. Image and JSON saving are still available.';
+        $('videoSummary').textContent = 'Video export is unavailable in this browser. Image, HTML, and JSON saving are still available.';
         return;
     }
     try {
@@ -749,7 +753,11 @@ function apply_video_resolution() {
 }
 
 function sync_save_mode(resetDimensions = false) {
-    const video = $('saveType').value === 'video', format = supported_video_formats()[0];
+    const video = $('saveType').value === 'video', html = $('saveType').value === 'html', format = supported_video_formats()[0];
+    $('cropOptions').hidden = html; $('saveDimensions').hidden = html;
+    $('cropBoundary').disabled = html || saveBusy || loopBusy;
+    $('videoResolution').disabled = !video || saveBusy || loopBusy;
+    for (const id of ['saveWidth', 'saveHeight']) $(id).disabled = html || saveBusy || loopBusy;
     $('videoOptions').hidden = !video;
     $('loopFinder').hidden=!video||mode!=='particles';
     for(const field of $('loopSearchSettings').querySelectorAll('input,select')) field.disabled=!video||mode!=='particles'||saveBusy||loopBusy;
@@ -757,16 +765,16 @@ function sync_save_mode(resetDimensions = false) {
     $('useLoopButton').disabled=saveBusy||loopBusy;
     sync_crop_margin();
     for(const id of ['videoFps','videoFrames','videoStartFrame','videoCycles']) $(id).disabled=!video||saveBusy||loopBusy||(id==='videoCycles'?mode!=='continuous':id==='videoFrames'||id==='videoStartFrame'?mode!=='particles':false);
-    $('saveJsonButton').hidden = video;
-    $('saveDescription').textContent=video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
-    $('saveViewHint').textContent=video?'Export uses a separate renderer and preserves the live simulation.':'Exports the selected mode at the chosen size; both modes are included for reopening.';
+    $('saveJsonButton').hidden = video || html;
+    $('saveDescription').textContent=html?'Save a self-contained HTML app with both modes, your current settings, and the complete particle state embedded.':video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
+    $('saveViewHint').textContent=html?'Open the saved HTML file in a browser to continue offline with this mode, view, and pattern.':video?'Export uses a separate renderer and preserves the live simulation.':'Exports the selected mode at the chosen size; both modes are included for reopening.';
     $('videoTimingHint').textContent=mode==='particles'?'Starting frame 1 is Step 0. Each output frame advances one cellular step; FPS sets playback speed.':'Phase cycles include equal steps around the full cycle without duplicating the endpoint.';
     $('videoTimingHint').textContent+=' MP4 is preferred, with WebM as a fallback. Keep this tab visible while exporting.';
-    $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : video ? 'Save video' : 'Save image';
+    $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : html ? 'Save HTML' : video ? 'Save video' : 'Save image';
     $('saveImageButton').disabled = saveBusy || loopBusy || (video && !video_supported());
-    $('saveFilename').value = video_filename($('saveFilename').value, video ? (format?.extension || 'webm') : 'png');
+    $('saveFilename').value = video_filename($('saveFilename').value, html ? 'html' : video ? (format?.extension || 'webm') : 'png');
     for (const id of ['saveWidth', 'saveHeight']) { $(id).min = video ? '2' : '1'; $(id).step = video ? '2' : '1'; }
-    if (resetDimensions) { set_save_dimensions(); if (video) apply_video_resolution(); }
+    if (resetDimensions && !html) { set_save_dimensions(); if (video) apply_video_resolution(); }
     update_save_summary();
 }
 
@@ -862,15 +870,27 @@ $('copyShareButton').addEventListener('click', async () => {
     try { await navigator.clipboard.writeText($('shareURL').value); toast('Link copied.'); }
     catch { $('shareURL').focus(); $('shareURL').select(); toast('Select and copy the link with ⌘C / Ctrl+C.'); }
 });
-$('downloadAppButton').addEventListener('click', () => {
+function save_html(filename) {
     const json = JSON.stringify(export_config()).replace(/</g, '\\u003c');
     const html = offlineDocument.replace(/(<script id="savedConfig" type="application\/json">)[\s\S]*?(<\/script>)/, (_, start, end) => start + json + end);
-    download_blob(new Blob([html], { type: 'text/html' }), `Cymatics.art_${APP_VERSION}.html`); toast('Downloaded an offline copy with this pattern.');
+    download_blob(new Blob([html], { type: 'text/html' }), filename);
+}
+$('downloadAppButton').addEventListener('click', () => {
+    save_html(`Cymatics.art_${APP_VERSION}.html`); toast('Downloaded an offline copy with this pattern.');
 });
 $('saveJsonButton').addEventListener('click', () => download_blob(new Blob([JSON.stringify(export_config(), null, 4)], { type: 'application/json' }), 'Cymatics.art.json'));
 
 $('saveForm').addEventListener('submit',async event=>{
-    event.preventDefault(); if(saveBusy||loopBusy||!renderer) return;
+    event.preventDefault(); if(saveBusy||loopBusy) return;
+    if ($('saveType').value === 'html') {
+        $('saveError').textContent='';
+        try {
+            save_html(video_filename($('saveFilename').value, 'html'));
+            $('saveModal').close(); toast('Saved an offline app with this pattern.');
+        } catch(error) { $('saveError').textContent=error.message; }
+        return;
+    }
+    if (!renderer) return;
     const video=$('saveType').value==='video'; $('saveError').textContent=''; let exportRenderer;
     try {
         const width=Number($('saveWidth').value),height=Number($('saveHeight').value),plan=video?selected_video_plan():null;

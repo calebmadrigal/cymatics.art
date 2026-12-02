@@ -341,15 +341,17 @@
         <div class="modal-heading"><h2 id="saveTitle">Save</h2><button class="close-modal" aria-label="Close">×</button></div>
         <form id="loopSearchForm" hidden></form>
         <form id="saveForm" class="modal-body">
-            <label class="field">Save as<select id="saveType"><option value="image">Image (PNG)</option><option value="video">Video</option></select></label>
+            <label class="field">Save as<select id="saveType"><option value="image">Image (PNG)</option><option value="video">Video</option><option value="html">App (HTML)</option></select></label>
             <p id="saveDescription">Save a PNG with the complete configuration embedded. Open the image later to restore this pattern.</p>
-            <label class="check-row" id="cropBoundaryRow" hidden><input id="cropBoundary" type="checkbox">Crop to boundary</label>
-            <div id="cropMarginOptions" hidden>
-                <label class="field">Margin (px)<input id="cropMargin" type="number" min="0" max="2047" step="1" value="0" required disabled></label>
-                <p id="cropMarginHint" class="hint">Transparent pixels on each side, included in the image width and height.</p>
-                <p id="cropMarginError" class="form-error" role="alert" hidden></p>
+            <div id="cropOptions">
+                <label class="check-row" id="cropBoundaryRow" hidden><input id="cropBoundary" type="checkbox">Crop to boundary</label>
+                <div id="cropMarginOptions" hidden>
+                    <label class="field">Margin (px)<input id="cropMargin" type="number" min="0" max="2047" step="1" value="0" required disabled></label>
+                    <p id="cropMarginHint" class="hint">Transparent pixels on each side, included in the image width and height.</p>
+                    <p id="cropMarginError" class="form-error" role="alert" hidden></p>
+                </div>
+                <p class="hint" id="cropHint"></p>
             </div>
-            <p class="hint" id="cropHint"></p>
             <div id="videoOptions" hidden>
                 <label class="field">Resolution<select id="videoResolution"><option value="480">480p (480 px high)</option><option value="720" selected>720p (720 px high)</option><option value="1080">1080p (1080 px high)</option><option value="2160">4K (2160 px high)</option><option value="custom">Custom</option></select></label>
                 <div class="row"><label class="field">FPS<input id="videoFps" type="number" min="1" max="60" step="1" value="30" required disabled></label><label class="field" data-mode="particles">Frames<input id="videoFrames" type="number" min="1" max="18000" step="1" value="300" required disabled></label></div>
@@ -370,7 +372,7 @@
                 <label class="field" data-mode="continuous">Phase cycles<input id="videoCycles" type="number" min="1" max="300" step="1" value="1" required disabled></label><p id="videoSummary" class="hint" role="status"></p>
                 <p class="hint" id="videoTimingHint"></p>
             </div>
-            <div class="row"><label class="field">Width (px)<input id="saveWidth" data-export="saveWidth" type="number" step="1" min="1" max="4096" required></label><label class="field">Height (px)<input id="saveHeight" data-export="saveHeight" type="number" step="1" min="1" max="4096" required></label></div>
+            <div id="saveDimensions" class="row"><label class="field">Width (px)<input id="saveWidth" data-export="saveWidth" type="number" step="1" min="1" max="4096" required></label><label class="field">Height (px)<input id="saveHeight" data-export="saveHeight" type="number" step="1" min="1" max="4096" required></label></div>
             <label class="field">Filename<input id="saveFilename" type="text" value="Cymatics.art.png" required></label>
             <p class="hint" id="saveViewHint">Exports the current view at the selected size. The current particle state and step are included.</p>
             <p id="saveError" class="form-error" role="alert"></p>
@@ -397,7 +399,7 @@
         <h3>Starting Arrangement</h3><p>Particle cells begin at Default starting value with zero velocity. Add individual starting displacements or a circle of points. Changing physical simulation settings restarts at Step 0; color and camera changes preserve the current state.</p>
         <h3>Cell Rules</h3><p>Select a preset convolution rule or Custom. Square kernels have independent width and height. Hexagonal kernels use a radius: radius 1 includes the center and its six neighbors. Edit kernel values opens a matching square or hexagonal grid; Apply commits changes and Cancel discards them. Coupling controls propagation and Damping removes energy. Some signed custom rules can grow quickly.</p>
         <h3>View and Color</h3><p>Continuous Fuzzy Level softens magnitude bands; particle Smoothing blends the display between cells. Min and Max Override set color scaling and stay enabled until changed. Rotation turns the view. Color controls and Background Color work in both modes. Drag to pan, pinch or use +/− to zoom, Home to frame the pattern, and Go to coordinates to position it precisely. Fullscreen hides navigation and the sidebar; Escape exits.</p>
-        <h3>Save, share, and offline use</h3><p>Save PNG embeds both modes and the complete particle grid. Save JSON and Download app preserve the same state. Open accepts these files and older continuous or particle PNGs/JSON. Share stores settings and the particle source history in the URL, then replays to the saved step.</p><p>Video uses MP4 when supported and WebM otherwise. Choose resolution and FPS. Continuous video records complete, evenly spaced phase cycles without duplicating the endpoint. Particle video uses Frames and Starting frame: 1 means Step 0 from the simulation's beginning. Each output frame advances one cellular step. Export does not change the live simulation. Crop to boundary and a pixel margin work for both images and video when a closed boundary is fully visible. Find seamless loop searches for repeating displacement, velocity, and source timing, then checks a full cycle and previews the result. Use loop fills Starting frame and Frames. Search settings control the maximum length, work/time budget, and quality. Cancel stops the search without changing those fields. A search may finish without a suitable moving loop. Automatic color scaling can be held fixed for a found loop. Videos include cymatics.art source metadata.</p>
+        <h3>Save, share, and offline use</h3><p>Save PNG embeds both modes and the complete particle grid. Save JSON preserves the same state. Choose App (HTML) in Save, or use Download app, to save a complete offline app with your current configuration and particle state. Open an HTML file in a browser to run it. Open restores saved PNG/JSON files, including older continuous and particle configurations. Share stores settings and the particle source history in the URL, then replays to the saved step.</p><p>Video uses MP4 when supported and WebM otherwise. Choose resolution and FPS. Continuous video records complete, evenly spaced phase cycles without duplicating the endpoint. Particle video uses Frames and Starting frame: 1 means Step 0 from the simulation's beginning. Each output frame advances one cellular step. Export does not change the live simulation. Crop to boundary and a pixel margin work for both images and video when a closed boundary is fully visible. Find seamless loop searches for repeating displacement, velocity, and source timing, then checks a full cycle and previews the result. Use loop fills Starting frame and Frames. Search settings control the maximum length, work/time budget, and quality. Cancel stops the search without changing those fields. A search may finish without a suitable moving loop. Automatic color scaling can be held fixed for a found loop. Videos include cymatics.art source metadata.</p>
 </div></dialog>
     <script id="savedConfig" type="application/json">null</script>
     <script>window.process = { env: { NODE_ENV: "production" } };</script>

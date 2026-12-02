@@ -51,6 +51,9 @@ test('video resolutions and filenames use encoder-compatible dimensions and exte
     assert.equal(video_filename('Pattern.mp4', 'webm'), 'Pattern.webm');
     assert.equal(video_filename('  ', 'mp4'), 'Cymatics.art.mp4');
     assert.equal(video_filename('Cymatics.art', 'png'), 'Cymatics.art.png');
+    assert.equal(video_filename('My pattern.PNG', 'html'), 'My pattern.html');
+    assert.equal(video_filename('My pattern.HTML', 'png'), 'My pattern.png');
+    assert.equal(video_filename('My pattern.htm', 'mp4'), 'My pattern.mp4');
 });
 
 test('recording falls back after an MP4 startup failure and releases capture tracks', async () => {

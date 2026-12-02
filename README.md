@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.1.0 — continuous and particle wave art
+Cymatics.art 3.1.1 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -74,7 +74,9 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.1.0**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.1.1**. The former Basic/Advanced control fields are omitted from new saves; each `waves_list` is authoritative.
+
+Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with the current configuration, using the same state capture as the top-bar Download app button. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 
 PNG, JSON, and downloaded HTML preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. Share includes both modes without the grid snapshot; the particle simulation replays from the beginning to the saved step. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
 
@@ -127,6 +129,6 @@ python3 -m http.server 8173 --bind 127.0.0.1
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8173/dist/index.html node tests/unified.cjs
 ```
 
-Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
+Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `save-html.cjs` checks configured HTML saving, offline restoration/re-saving, filenames, control visibility and disabled validation fields. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
 
 ≈ Built by [Caleb Madrigal](https://gods.art) ≈
