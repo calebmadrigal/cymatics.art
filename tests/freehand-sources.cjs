@@ -7,7 +7,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  const cfg={...default_config(),playing:false,gridWidth:48,gridHeight:48,boundary:'Square',radius:6,resonatorRotationDegrees:90,walls_list:[{type:'line',x1:0,y1:-2,x2:0,y2:2}]};
+  const cfg={...default_config(),playing:false,waves_list:default_config().waves_list.slice(0,2),gridWidth:48,gridHeight:48,boundary:'Square',radius:6,resonatorRotationDegrees:90,walls_list:[{type:'line',x1:0,y1:-2,x2:0,y2:2}]};
   async function load(config){await page.goto(url+(config?'?config='+encodeURIComponent(JSON.stringify(config)):''));await page.waitForFunction(()=>!!document.getElementById('renderStatus').textContent);}
   async function state(){await page.locator('#showShareButton').click();const doc=JSON.parse(new URL(await page.locator('#shareURL').inputValue()).searchParams.get('config'));await page.locator('#shareModal .close-modal').click();return doc;}
   async function open(){await page.locator('#addResonatorButton').click();await page.locator('#sourcePattern').selectOption('freehand');await page.locator('#sourceDrawCanvas').scrollIntoViewIfNeeded();assert.equal(await page.locator('#sourceCountField').isVisible(),false);assert.equal(await page.locator('#sourceCenter').isVisible(),false);}
@@ -16,7 +16,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   async function count(){const text=await page.locator('#sourceDrawBudget').textContent();assert.match(text,/new sources/);return Number(text.match(/^\d+/)[0]);}
   async function preview(){return page.locator('#sourceDrawCanvas').evaluate(c=>{let n=0;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i++)n=(n+d[i]*(i%17+1))%1000000007;return n;});}
   // Continuous freehand shares the editor while preserving waveforms, phase, and particle settings.
-  const continuous={...continuous_defaults(),phaseMode:'fixed',phase:.7,boundary:'Binary Split',radius:6,resonatorRotationDegrees:37};
+  const continuous={...continuous_defaults(),phaseMode:'fixed',waves_list:continuous_defaults().waves_list.slice(0,2),phase:.7,boundary:'Binary Split',radius:6,resonatorRotationDegrees:37};
   await load(continuous);const continuousBefore=await state();await open();assert.equal(await page.locator('#sourceFreehandOption').evaluate(o=>!o.hidden&&!o.disabled),true);assert.equal(await page.locator('#edit_waveform').isVisible(),true);
   await page.locator('#sourceSpacing').fill('1');await stroke();assert.ok(await count()>1);await page.locator('#resonatorModal [data-close]').click();assert.deepEqual((await state()).continuous,continuousBefore.continuous);
   await open();await stroke();let continuousBox=await box();const clickX=continuousBox.x+continuousBox.width*.55,clickY=continuousBox.y+continuousBox.height*.3;

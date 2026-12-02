@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { default_config, validate_config, config_with_patch, build_sources, reflection_plan, visible_source, wave_value, evaluate_field, generate_resonators, rotate_point, MAX_TOTAL_PATHS, MAX_SPLIT_REFLECTIONS } from '../src/js/cymatics.js';
 import { source_texture_data } from '../src/js/cymatics_glsl.js';
 const near = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) < tolerance, `${a} != ${b}`);
-function config(patch = {}) { const cfg = { ...default_config(), ...patch }; cfg.waves_list = generate_resonators(cfg); return cfg; }
+function config(patch = {}) { const cfg = { ...default_config(),numResonators:2,frequency:2,resonatorRotationDegrees:0,boundaryRotationDegrees:0,boundary:'Binary Split', ...patch }; cfg.waves_list = generate_resonators(cfg); return cfg; }
 
 test('reflection depth defaults, limits, imports and boundary changes preserve explicit color overrides', () => {
     const cfg = default_config(); assert.equal(cfg.maxReflections, 2);
     for (const maxReflections of [0, 1, 8]) assert.equal(validate_config({ ...cfg, boundary: 'Triangle', maxReflections }).maxReflections, maxReflections);
     for (const maxReflections of [-1, .5, 9, NaN, Infinity, '3']) assert.throws(() => validate_config({ ...cfg, boundary: 'Hexagon', maxReflections }));
-    assert.equal(validate_config({ ...cfg, maxReflections: MAX_SPLIT_REFLECTIONS }).maxReflections, MAX_SPLIT_REFLECTIONS);
+    assert.equal(validate_config({ ...cfg, boundary:'Binary Split', maxReflections: MAX_SPLIT_REFLECTIONS }).maxReflections, MAX_SPLIT_REFLECTIONS);
     assert.throws(() => validate_config({ ...cfg, maxReflections: MAX_SPLIT_REFLECTIONS + 1 }));
     const changed = config_with_patch({ ...cfg, maxReflections: 128, maxOverride: 8 }, { boundary: 'Triangle' });
     assert.equal(changed.maxReflections, 8); assert.equal(changed.maxOverride, 8); assert.equal(changed.minOverride, 0);

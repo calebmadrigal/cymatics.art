@@ -2,7 +2,7 @@
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
-import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
+import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, source_force_at, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
     rotated_sources, world_cell, cell_world, cell_index, screen_to_world, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions } from './cellular.js';
 import { wall_points, wall_capsules, capsule_distance, validate_walls, simplify_stroke, MAX_WALL_ITEMS, MAX_WALL_SEGMENTS } from './walls.js';
 import { find_particle_loop } from './loops.js';
@@ -31,7 +31,7 @@ let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, 
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null;
 let loopBusy=false,loopController=null,loopSession=null,appliedLoop=null,loopPreviewFrame=null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
-const physicalKeys = ['walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
+const physicalKeys = ['sourcePulsing','pulseOnSteps','pulseOffSteps','walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
 function physical_key(cfg) { return JSON.stringify(physicalKeys.map(name=>cfg[name])); }
 function continuous_key(cfg) { return JSON.stringify(['waves_list','resonatorRotationDegrees','boundary','radius','sides','boundaryRotationDegrees','boundaryWidth','boundaryHeight','maxReflections'].map(key=>cfg[key])); }
@@ -203,7 +203,7 @@ function sync_ui(cfg) {
     for(const button of document.querySelectorAll('[data-switch]')) if(Object.hasOwn(cfg,button.dataset.switch)) set_switch(button.id,cfg[button.dataset.switch]);
     const particle=mode==='particles';
     sync_control_visibility();
-    set_switch('modeToggle',particle);$('modeLabel').textContent=particle?'Particles':'Continuous';
+    set_switch('modeToggle',!particle);$('modeLabel').textContent=particle?'Particles':'Continuous';
     const names=particle?PARTICLE_BOUNDARIES.filter(name=>name!=='Binary Split'):CONTINUOUS_BOUNDARIES;
     if($('boundary').dataset.boundaryMode!==mode) {
         $('boundary').replaceChildren(...names.map(name=>{const option=document.createElement('option');option.value=option.textContent=name;return option;}));
@@ -211,6 +211,7 @@ function sync_ui(cfg) {
         $('boundary').dataset.boundaryMode=mode;
     }
     $('boundary').value=cfg.boundary;
+    $('pulseSettings').hidden=!particle||!cfg.sourcePulsing;
     const timingParent=particle?$('particleTiming'):$('animatedPhase');
     if($('phaseTiming').parentElement!==timingParent) timingParent.append($('phaseTiming'));
     $('speed').max=particle?240:120;
@@ -262,6 +263,7 @@ function render() {
     if(canvas.width!==width||canvas.height!==height) { canvas.width=width; canvas.height=height; }
     try {
         sampledRange=renderer.draw(config.get(),scene); $('minDisplay').textContent=sampledRange.min.toPrecision(3); $('maxDisplay').textContent=sampledRange.max.toPrecision(3);
+        if(mode==='particles'){const status=`Wave Sources: ${source_force_at(config.get(),renderer.step)?'On':'Off'}`;if($('sourceStatus').textContent!==status)$('sourceStatus').textContent=status;}
         $('renderStatus').textContent=mode==='particles'?`Step: ${renderer.step}`:`${config.get().waves_list.length} wave sources · ${scene.sources.length-config.get().waves_list.length} reflected paths`;
         $('currentPhase').textContent=`Phase: ${(mode==='particles'?(renderer.sourceStep/config.get().steps*TAU)%TAU:config.get().phase).toFixed(3)} rad${restoring?' · restoring…':''}`;
         $('errorBanner').hidden=true;
@@ -288,7 +290,6 @@ $('modeToggle').addEventListener('click',()=>{try{activate_mode(mode==='continuo
 document.querySelectorAll('[name=phaseMode]').forEach(radio=>radio.addEventListener('change',()=>update_config({phaseMode:radio.value})));
 $('cellShapeToggle').addEventListener('click',()=>update_config({cellShape:config.get().cellShape==='hexagon'?'square':'hexagon'}));
 function restart() { restoreEpoch++; restoring=false; if(renderer) { apply_config({...config.get(),step:0,sourceStep:0,source_history:[]},true); request_render(); } }
-$('stepButton').addEventListener('click',()=>{ if(!renderer) return; restoreEpoch++; restoring=false;sessions.particles.target=0; update_config({playing:false}); renderer.advance(); request_render(); });
 $('restartButton').addEventListener('click',restart); $('resetSimulationButton').addEventListener('click',restart);
 
 for (const key of ['minOverride', 'maxOverride']) {

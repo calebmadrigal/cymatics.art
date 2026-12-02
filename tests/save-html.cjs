@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
  const url=process.env.APP_URL||'http://127.0.0.1:8173/dist/index.html',output=await fs.mkdtemp(path.join(os.tmpdir(),'cymatics-html-save-'));
- const {default_document}=await import('../src/js/settings.js'),{version}=require('../package.json'),doc=default_document();
+ const {default_document}=await import('../src/js/settings.js'),{version}=require('../package.json'),doc=default_document();doc.mode='continuous';
  Object.assign(doc.continuous,{phaseMode:'fixed',phase:.7,boundary:'Rectangle',boundaryWidth:7,boundaryHeight:3,boundaryRotationDegrees:17,xCenter:1.1,yCenter:-.2,yHeight:12,colorMap:'plasma',maxOverride:2});
  Object.assign(doc.particles,{playing:false,gridWidth:32,gridHeight:32,boundary:'Hexagon',radius:4,yHeight:12,cellShape:'hexagon',colorMap:'inferno',walls_list:[{type:'line',x1:0,y1:-2,x2:0,y2:2}]});
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});

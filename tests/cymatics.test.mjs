@@ -9,10 +9,10 @@ test('Basic resonators use the required JSON schema and a uniform arrangement', 
     const cfg = default_config();
     assert.deepEqual(Object.keys(cfg.waves_list[0]), ['x', 'y', 'amplitude', 'frequency', 'phase_multiplier', 'phase_offset', 'waveform']);
     assert.equal(cfg.phase_multiplier, -1);
-    assert.equal(cfg.resonatorRotationDegrees, 0); assert.equal(cfg.boundaryRotationDegrees, 0);
-    assert.equal(cfg.boundary, 'Binary Split'); assert.equal(cfg.radius, 8); assert.equal(cfg.fuzzyLevel, 22);
-    for (const r of cfg.waves_list) near(Math.hypot(r.x, r.y), cfg.distance);
-    assert.deepEqual(generate_resonators({ ...cfg, numResonators: 1 })[0], { x: 0, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sinc' });
+    assert.equal(cfg.resonatorRotationDegrees, 90); assert.equal(cfg.boundaryRotationDegrees, 90);
+    assert.equal(cfg.boundary, 'Hexagon'); assert.equal(cfg.radius, 9); assert.equal(cfg.fuzzyLevel, 22);
+    for (const r of cfg.waves_list.slice(0,6)) near(Math.hypot(r.x, r.y), cfg.distance);
+    assert.deepEqual(generate_resonators({ ...cfg, numResonators: 1 })[0], { x: 0, y: 0, amplitude: 1, frequency: 1, phase_multiplier: -1, phase_offset: 0, waveform: 'sinc' });
 });
 
 test('all waveform values, signed phases and per-source phase parameters', () => {

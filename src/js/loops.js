@@ -4,13 +4,15 @@ import { wall_clearance } from './walls.js';
 import { rotated_sources, world_cell, cell_index } from './cellular.js';
 export function source_period(cfg,maximum,domain=null){
     if(cfg.sourcesPlaying===false)return 0;
-    const rates=rotated_sources(cfg).filter(source=>{
+    const sources=rotated_sources(cfg).filter(source=>{
         if(!source.amplitude)return false;
         if(!domain)return true;
         const p=world_cell(source,domain),i=cell_index(p.x,p.y,domain);return i>=0&&domain.mask[i]&&(!domain.interior||wall_clearance(source,domain)>0);
-    }).map(s=>s.frequency*s.phase_multiplier/cfg.steps).filter(rate=>Math.abs(rate-Math.round(rate))>1e-12);
-    if(!rates.length)return 0;
-    for(let period=2;period<=maximum;period++)if(rates.every(rate=>Math.abs(period*rate-Math.round(period*rate))<=1e-7))return period;
+    });
+    const rates=sources.map(s=>s.frequency*s.phase_multiplier/cfg.steps).filter(rate=>Math.abs(rate-Math.round(rate))>1e-12);
+    const pulsePeriod=cfg.sourcePulsing&&sources.length?cfg.pulseOnSteps+cfg.pulseOffSteps:1;
+    if(!rates.length&&pulsePeriod===1)return 0;
+    for(let period=Math.max(2,pulsePeriod);period<=maximum;period+=pulsePeriod)if(rates.every(rate=>Math.abs(period*rate-Math.round(period*rate))<=1e-7))return period;
     return null;
 }
 export function loop_errors(m){

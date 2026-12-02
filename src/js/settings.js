@@ -7,7 +7,7 @@ export function validate_mode(mode, input) {
     return mode === 'particles' ? validate_particles({ ...input, app: 'Cymatics.art/Particles', version: 1 }) : validate_continuous({ ...input, app: 'Cymatics.art', version: 1 });
 }
 export function default_document() {
-    return { app: 'Cymatics.art', version: 2, mode: 'continuous', continuous: continuous_defaults(), particles: particle_defaults() };
+    return { app: 'Cymatics.art', version: 2, mode: 'particles', continuous: continuous_defaults(), particles: particle_defaults() };
 }
 export function read_document(input) {
     const doc = default_document();

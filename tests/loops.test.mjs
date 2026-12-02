@@ -4,7 +4,7 @@ import { default_config } from '../src/js/cellular.js';
 import { source_period, loop_errors, matches_loop, pixel_errors, find_particle_loop } from '../src/js/loops.js';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 test('source periods include frequency and phase multiplier, multiple clocks, aliases and paused sources',()=>{
-    const cfg=default_config();assert.equal(source_period(cfg,300),30);
+    const cfg={...default_config(),sourcePulsing:false,waves_list:default_config().waves_list.slice(0,2).map(s=>({...s,frequency:2}))};assert.equal(source_period(cfg,300),30);
     cfg.waves_list=cfg.waves_list.map((s,i)=>({...s,frequency:i?1.5:1,phase_multiplier:1}));assert.equal(source_period(cfg,300),120);assert.equal(source_period(cfg,100),null);
     cfg.waves_list=[{...cfg.waves_list[0],frequency:1.5,phase_multiplier:-2,phase_offset:1.2}];assert.equal(source_period(cfg,300),20);
     assert.equal(source_period({...cfg,sourcesPlaying:false},300),0);
@@ -38,7 +38,7 @@ class Oscillator {
     draw(){this.pixel=Math.round((this.value(this.step)[0]+1)*127.5);}
     snapshot(){return {step:this.step};}
 }
-const cfg=()=>({...default_config(),steps:4,waves_list:[{...default_config().waves_list[0],x:0,y:0,frequency:1,phase_multiplier:1}]});
+const cfg=()=>({...default_config(),sourcePulsing:false,steps:4,waves_list:[{...default_config().waves_list[0],x:0,y:0,frequency:1,phase_multiplier:1}]});
 test('a verified loop uses absolute frame numbering and excludes the repeated endpoint',async()=>{
     const system=new Oscillator(),result=await find_particle_loop(system,cfg(),{maxPeriod:16,maxSteps:300});
     assert.equal(result.frames,4);assert.equal(result.startFrame,result.startStep+1);assert.equal(system.step,result.startStep);assert.equal(system.points.size,1);

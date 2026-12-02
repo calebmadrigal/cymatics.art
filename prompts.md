@@ -295,5 +295,25 @@ Add freehand drawing to continuous mode also. Bump to version 3.2.0
 
 Move the Continuous/Particle switch to the top nav bar (to the right of the download app button). And bring back the Basic/Advanced slider on the left nav bar. Under Continuous mode, Basic mode should hide the Combine operator, the Max reflections, Color start, Color cycles, and Hue, Saturation, and Luminosity controls. In particle mode, Basic mode should hide Phase steps, Source radius (cells), the entire Starting Arrangement section, the entire Cell rules section, and the Color start, color cycles, Hue shift, Saturation, Luminosity sliders. Bump to version 3.3.0.
 
+## Prompt 35 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Implement the wave source pulsing for for particle mode only, the control should be right below the wave source playing slider. If enabled, it shows 2 inputs: On for and off for fields, each of which is specified in terms of number of steps. If enabled, default to (number of steps per second) on (default 30), and twice that number off (60 by default). Keep the wave sources playing on/off slider. Don't bother visually showing the wave sources playing slider on and off for the wave source pulsing, that way users can totally turn off easily using that slider.
+
+Also change the top Continuous/Particle slider to make Particle be on the left, and make it on by default instead of Continuous. Also change the default boundary is a hexagon (rotated 90 degrees) with a radius of 8. And for the wave sources, are a circle of 6 wave sources (rotated by 90 degrees), each with a frequency and amplitude of 1, and make one wave source in the middle with an amplitude of 3 and a frequency of 0.5. Make it where the wave source pulsing defaults to on.
+
+Also set Boundary size x to 512 and y to 512.
+
+Bump to version 3.4.0.
+
+
+## Prompt 36 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Change the default smoothing to 75, and make the default boundary hexagon of radius 9, and make it where the 6 initial circle of 6 wave sources is a distance of 3 (instead of 1.5) from the center. Also add a Wave Sources: On/Off text indicator right above the Steps text in the bottom right of the main view area.
+
+
+## Prompt 37 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Remove the Next Step button (below the play/pause button) from the main display area controls.
+
 
 

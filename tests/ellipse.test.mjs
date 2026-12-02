@@ -16,7 +16,7 @@ test('empty continuous sources validate, render a zero field and allocate a vali
     }
 });
 test('ellipse axes rotate together with clipping, reflection paths, and cropped dimensions',()=>{
-    const cfg=validate_config({...default_config(),boundary:'Ellipse',boundaryWidth:8,boundaryHeight:4,maxReflections:1}),geometry=boundary_geometry(cfg);
+    const cfg=validate_config({...default_config(),boundary:'Ellipse',boundaryWidth:8,boundaryHeight:4,maxReflections:1,boundaryRotationDegrees:0,resonatorRotationDegrees:0}),geometry=boundary_geometry(cfg);
     assert.equal(geometry.edges.length,64);
     for(const rotation of [0,37,90]) {
         const turned={...cfg,boundaryRotationDegrees:rotation,resonatorRotationDegrees:rotation},g=boundary_geometry(turned);

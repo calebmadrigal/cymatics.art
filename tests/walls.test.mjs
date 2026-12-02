@@ -5,7 +5,7 @@ import {validate_walls,wall_clearance,first_wall_hit,reflect_wall_path,simplify_
 import {default_document,read_document,serialize_document} from '../src/js/settings.js';
 import {source_period} from '../src/js/loops.js';
 import {add_png_config,read_png_config} from '../src/js/png.js';
-const config=patch=>{const cfg={...default_config(),gridWidth:32,gridHeight:32,boundary:'None',waves_list:[],...patch};cfg.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight);cfg.custom_hex_kernel=preset_hex_kernel(cfg.cellRule,cfg.kernelRadius);return validate_config(cfg);};
+const config=patch=>{const cfg={...default_config(),gridWidth:32,gridHeight:32,boundary:'None',waves_list:[],sourcePulsing:false,resonatorRotationDegrees:0,boundaryRotationDegrees:0,...patch};cfg.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight);cfg.custom_hex_kernel=preset_hex_kernel(cfg.cellRule,cfg.kernelRadius);return validate_config(cfg);};
 const line={type:'line',x1:0,y1:-20,x2:0,y2:20};
 const near=(a,b,t=1e-6)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
 test('wall schema validates point, line and stroke geometry and migrates older settings',()=>{

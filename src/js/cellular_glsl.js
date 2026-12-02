@@ -4,7 +4,7 @@ import { wall_clearance } from './walls.js';
 import { create_analysis } from './cellular_analysis.js';
 import { BOUNDARY_COLOR } from './boundary_glsl.js';
 import { getMatplotlibColormap } from './ga_color.js';
-import { grid_domain, initial_state, kernel_weights, kernel_dimensions, rotated_sources, source_drive, source_playing_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
+import { grid_domain, initial_state, kernel_weights, kernel_dimensions, rotated_sources, source_drive, source_playing_at, source_pulse_at, source_step_at, world_cell, cell_index, encode_snapshot, decode_snapshot } from './cellular.js';
 const VERTEX = `#version 300 es
 void main() { vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2)); gl_Position=vec4(p*2.-1.,0.,1.); }`;
 const COMMON = `
@@ -292,12 +292,12 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
             const sources=rotated_sources(cfg).filter(r=>{ const c=world_cell(r,domain),i=cell_index(c.x,c.y,domain); return i>=0&&domain.mask[i]&&(!domain.interior||wall_clearance(r,domain)>0); });
             gl.viewport(0,0,domain.width,domain.height);
             for(let n=0;n<count;n++) {
-                const active=source_playing_at(cfg,step);
+                const playing=source_playing_at(cfg,step),active=playing&&source_pulse_at(cfg,step);
                 gl.uniform1i(u.SourceCount,active?sources.length:0);
                 const data=new Float32Array(32*4);
                 sources.forEach((r,i)=>data.set([r.x,r.y,source_drive(r,sourceStep+1,cfg),0],i*4));
                 gl.uniform4fv(u.Sources,data); bind(0,textures[current]); gl.bindFramebuffer(gl.FRAMEBUFFER,buffers[1-current]); gl.drawArrays(gl.TRIANGLES,0,3);
-                current=1-current; step++; if(active) sourceStep++;
+                current=1-current; step++; if(playing) sourceStep++;
             }
             cachedRange=null; gl.bindFramebuffer(gl.FRAMEBUFFER,null);
         },

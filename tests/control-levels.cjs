@@ -3,7 +3,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 (async()=>{
  const url=process.env.APP_URL||'http://127.0.0.1:8173/dist/index.html',output=await fs.mkdtemp(path.join(os.tmpdir(),'cymatics-controls-'));
- const {default_document}=await import('../src/js/settings.js'),doc=default_document();
+ const {default_document}=await import('../src/js/settings.js'),doc=default_document();doc.mode='continuous';
  Object.assign(doc.continuous,{phaseMode:'fixed',phase:.7,combineOperator:'*',maxReflections:4,colorStart:31,colorCycles:2,hueShiftDegrees:35,saturationPercent:12,luminosityPercent:-8});
  Object.assign(doc.particles,{playing:false,gridWidth:32,gridHeight:32,steps:47,sourceRadius:2.25,cellRule:'Cardinal waves',starting_points:[{x:0,y:0,value:1}],colorStart:72,colorCycles:3,hueShiftDegrees:-17,saturationPercent:8,luminosityPercent:15});
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -34,8 +34,8 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
   await page.locator('#modeToggle').click();await visible([...color,...continuous],false);assert.equal(await page.locator('#combineOperator').inputValue(),'*');assert.equal(await page.locator('#maxReflections').inputValue(),'4');await advanced(true);await page.locator('#modeToggle').click();await visible([...color,...particle],true);
   await page.setViewportSize({width:390,height:844});await page.locator('#advancedModeToggle').click();await visible([...color,...particle],false);await page.screenshot({path:path.join(output,'particles-basic-mobile.png')});await page.locator('#advancedModeToggle').click();await visible([...color,...particle],true);
   await page.locator('#hideControlPanelButton').click();assert.equal(await page.locator('#modeToggle').isVisible(),true);await page.locator('#modeToggle').click();await page.locator('#openControlPanelButton').click();assert.equal(await page.locator('#controlsModeLabel').textContent(),'Advanced');
-  await action('showSaveButton');assert.equal(await page.locator('#saveModal').isVisible(),true);await page.locator('#saveModal .close-modal').click();await action('showHelpButton');assert.equal(await page.locator('#appVersion').textContent(),'3.3.0');await page.locator('#helpModal .close-modal').click();
+  await action('showSaveButton');assert.equal(await page.locator('#saveModal').isVisible(),true);await page.locator('#saveModal .close-modal').click();await action('showHelpButton');assert.equal(await page.locator('#appVersion').textContent(),'3.4.0');await page.locator('#helpModal .close-modal').click();
   await page.locator('#fullscreenButton').click();assert.equal(await page.locator('#modeToggle').isVisible(),false);await page.keyboard.press('Escape');await page.waitForFunction(()=>!document.body.classList.contains('fullscreen-mode'));assert.equal(await page.locator('#modeToggle').isVisible(),true);
-  assert.deepEqual(errors,[]);console.log('PASS Basic/Advanced visibility, retained settings and particle snapshot, both modes, responsive header from 320–1280px, mobile menu, sidebar, fullscreen, and v3.3.0.');console.log('Artifacts:',output);
+  assert.deepEqual(errors,[]);console.log('PASS Basic/Advanced visibility, retained settings and particle snapshot, both modes, responsive header from 320–1280px, mobile menu, sidebar, fullscreen, and v3.4.0.');console.log('Artifacts:',output);
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

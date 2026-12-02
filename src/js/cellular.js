@@ -10,23 +10,25 @@ export const BOUNDARIES = ['None', 'Circle', 'Ellipse', 'Binary Split', 'Triangl
 export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal waves', 'Diagonal waves', 'Horizontal waves', 'Vertical waves', 'Gaussian diffusion', 'Mexican hat waves', 'Custom'];
 
 export function default_config() {
-    return {
+    const cfg = {
         app: 'Cymatics.art/Particles', version: 1, playing: true, advanced: false,
-        numResonators: 2, distance: 1.5, amplitude: 1, frequency: 2, phase_multiplier: -1,
-        sourcesPlaying: true, source_history: [], sourceStep: 0,
-        waves_list: [1, -1].map(side => ({ x: side * 1.5, y: 0, amplitude: 1, frequency: 2, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' })),
-        resonatorRotationDegrees: 0, speed: 30, steps: 60, sourceRadius: 1.5,
-        boundary: 'Circle', radius: 8, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 0,
-        walls_list: [], reflectionPower: 100, gridWidth: 192, gridHeight: 192,
+        numResonators: 6, distance: 3, amplitude: 1, frequency: 1, phase_multiplier: -1,
+        sourcesPlaying: true, sourcePulsing: true, pulseOnSteps: 30, pulseOffSteps: 60, source_history: [], sourceStep: 0,
+        waves_list: [],
+        resonatorRotationDegrees: 90, speed: 30, steps: 60, sourceRadius: 1.5,
+        boundary: 'Hexagon', radius: 9, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 90,
+        walls_list: [], reflectionPower: 100, gridWidth: 512, gridHeight: 512,
         defaultValue: 0, starting_points: [],
         cellShape: 'square', cellRule: 'Circular ripples', kernelWidth: 5, kernelHeight: 5, kernelRadius: 1,
         custom_hex_kernel: preset_hex_kernel('Circular ripples', 1),
         custom_kernel: preset_kernel('Circular ripples', 5, 5), coupling: 1, damping: 0.006,
-        smoothing: 50, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
+        smoothing: 75, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
         backgroundColor: '#0e1116', boundaryBorderColor: '#000000', boundaryBorderWidth: 2, colorMap: 'gnuplot2', reverseColor: true, invertColor: false,
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 18, step: 0
     };
+    cfg.waves_list = [...generate_sources(cfg), { x: 0, y: 0, amplitude: 3, frequency: .5, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' }];
+    return cfg;
 }
 
 export function finite(value, name, min = -1e6, max = 1e6, integer = false) {
@@ -55,7 +57,11 @@ export function validate_config(input) {
     for (const key of Object.keys(cfg)) if (Object.hasOwn(input, key)) cfg[key] = input[key];
     // Earlier particle configurations only had the individual-source list.
     if (!Object.hasOwn(input, 'advanced') && Object.hasOwn(input, 'waves_list')) cfg.advanced = true;
-    for (const key of ['playing', 'advanced', 'sourcesPlaying', 'reverseColor', 'invertColor']) if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
+    // Existing files predate pulsing: keep their original uninterrupted source drive.
+    if (!Object.hasOwn(input, 'sourcePulsing')) cfg.sourcePulsing = false;
+    if (!Object.hasOwn(input, 'pulseOnSteps')) cfg.pulseOnSteps = Math.max(1, Math.round(cfg.speed));
+    if (!Object.hasOwn(input, 'pulseOffSteps')) cfg.pulseOffSteps = 2 * cfg.pulseOnSteps;
+    for (const key of ['playing', 'advanced', 'sourcesPlaying', 'sourcePulsing', 'reverseColor', 'invertColor']) if (typeof cfg[key] !== 'boolean') throw new Error(`Invalid ${key}.`);
     if (!['square','hexagon'].includes(cfg.cellShape)) throw new Error('Unknown cell shape.');
     if (!BOUNDARIES.includes(cfg.boundary) || !CELL_RULES.includes(cfg.cellRule)) throw new Error('Unknown boundary or cellular rule.');
     for (const key of ['resonatorRotationDegrees', 'boundaryRotationDegrees', 'rotationDegrees']) finite(cfg[key], key, -36000, 36000);
@@ -68,6 +74,7 @@ export function validate_config(input) {
     finite(cfg.frequency, 'Frequency', 0, 1000); finite(cfg.phase_multiplier, 'Phase multiplier', -1000, 1000);
     finite(cfg.reflectionPower, 'Reflection power', 0, Number.MAX_VALUE);
     finite(cfg.speed, 'Speed', .1, 240); finite(cfg.steps, 'Phase steps', 1, 10000, true); finite(cfg.sourceRadius, 'Source radius', 0, 12);
+    finite(cfg.pulseOnSteps, 'On for steps', 1, 1e9, true); finite(cfg.pulseOffSteps, 'Off for steps', 1, 1e9, true);
     finite(cfg.defaultValue, 'Default starting value', -STATE_LIMIT, STATE_LIMIT);
     finite(cfg.kernelRadius, 'Kernel radius', 0, 7, true);
     finite(cfg.kernelWidth, 'Kernel width', 1, 15, true); finite(cfg.kernelHeight, 'Kernel height', 1, 15, true);
@@ -121,6 +128,12 @@ export function source_playing_at(cfg, step) {
     for (const event of cfg.source_history || []) { if (event.step > step) break; playing = event.playing; }
     return playing;
 }
+
+// Gate force with the simulation clock; automatic off intervals do not stop phase.
+export function source_pulse_at(cfg, step) {
+    return !cfg.sourcePulsing || step % (cfg.pulseOnSteps + cfg.pulseOffSteps) < cfg.pulseOnSteps;
+}
+export function source_force_at(cfg, step) { return source_playing_at(cfg, step) && source_pulse_at(cfg, step); }
 
 export function source_step_at(cfg, step) {
     const history = cfg.source_history || [];
@@ -311,7 +324,7 @@ export function reflected_sample(state,x,y,self,d,cfg,origin=null) {
 }
 
 export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
-    const next = new Float32Array(state.length), weights=kernel_weights(cfg), dimensions=kernel_dimensions(cfg), sources=(source_playing_at(cfg,step) ? rotated_sources(cfg) : []).map(r => ({ ...r, cell: world_cell(r,d), drive: source_drive(r,source_step_at(cfg,step)+1,cfg) }));
+    const next = new Float32Array(state.length), weights=kernel_weights(cfg), dimensions=kernel_dimensions(cfg), sources=(source_force_at(cfg,step) ? rotated_sources(cfg) : []).map(r => ({ ...r, cell: world_cell(r,d), drive: source_drive(r,source_step_at(cfg,step)+1,cfg) }));
     for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
         const i=y*d.width+x, offset=i*4;
         if (!d.mask[i]) continue;
