@@ -11,7 +11,7 @@ import { default_config as continuous_defaults, validate_resonator, config_with_
 import { BOUNDARIES as PARTICLE_BOUNDARIES } from './cellular.js';
 import { create_renderer } from './cymatics_glsl.js';
 import { default_document, read_document, validate_mode, serialize_document } from './settings.js';
-import { add_sources } from './sources.js';
+import { add_sources, freehand_points } from './sources.js';
 import { add_png_config, read_png_config } from './png.js';
 import { supported_video_formats, video_export_formats, video_plan, video_phase, even_video_dimensions, video_filename, record_video } from './video.js';
 const $ = id => document.getElementById(id);
@@ -122,7 +122,7 @@ function set_switch(id,value) { $(id).setAttribute('aria-checked',String(value))
 for(const name of Object.keys(matplotlibColorData).sort((a,b)=>a.localeCompare(b))) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('colorMap').append(option); }
 for(const name of CELL_RULES) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('cellRule').append(option); }
 
-function update_position_preview(cfg,{preview=$('resonatorCanvas'),caption=$('resonatorCaption'),extent:fixedExtent=null,selectedWall=-1}={}) {
+function update_position_preview(cfg,{preview=$('resonatorCanvas'),caption=$('resonatorCaption'),extent:fixedExtent=null,selectedWall=-1,draftStart=null}={}) {
     const ctx=preview.getContext('2d'),items=mode==='particles'?(cfg.walls_list||[]):[],capsules=mode==='particles'?wall_capsules(items,renderer.domain,world_cell,cell_world):[];
     const bounds = preview.getBoundingClientRect();
     const cssWidth = bounds.width - 2 * preview.clientLeft, cssHeight = bounds.height - 2 * preview.clientTop;
@@ -166,7 +166,7 @@ function update_position_preview(cfg,{preview=$('resonatorCanvas'),caption=$('re
         if (i === selectedIndex) {
             ctx.beginPath(); ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.arc(x, y, 11, 0, TAU); ctx.stroke();
         }
-        ctx.fillStyle = isInside ? '#1f2937' : '#dc2626';
+        ctx.fillStyle = !isInside ? '#dc2626' : draftStart!==null&&i>=draftStart ? '#df33e0' : '#1f2937';
         ctx.beginPath(); ctx.arc(x, y, 5, 0, TAU); ctx.fill();
         ctx.font = '18px ui-sans-serif, system-ui'; ctx.fillText(String(i + 1), x + 9, y - 8);
     });
@@ -430,16 +430,71 @@ $('kernelForm').addEventListener('submit',event=>{
 });
 $('kernelModal').addEventListener('close',()=>{kernelDraft=null;});
 
+// Freehand additions are a modal draft, stored as ordinary sources only on Apply.
+let sourceStrokes=[],sourceGesture=null,sourceDrawMapping=null,sourceDrawExtent=null;
+function source_drawing() { return sourceGesture ? [...sourceStrokes,sourceGesture.points] : sourceStrokes; }
+function draw_source_editor() {
+    if(!$('resonatorModal').open || $('sourceFreehand').hidden) return;
+    const cfg=config.get(),available=MAX_SOURCES-cfg.waves_list.length;
+    let points=[],overflow=false,error='';
+    try { ({points,overflow}=freehand_points(source_drawing(),Number($('sourceSpacing').value),available)); }
+    catch(e) { error=e.message; }
+    const template={amplitude:1,frequency:2,phase_multiplier:-1,phase_offset:0,waveform:'sine'};
+    sourceDrawMapping=update_position_preview({...cfg,waves_list:[...cfg.waves_list,...points.map(p=>({...template,...p}))]},{preview:$('sourceDrawCanvas'),caption:null,extent:sourceDrawExtent,draftStart:cfg.waves_list.length});
+    if(sourceDrawExtent===null)sourceDrawExtent=sourceDrawMapping?.extent||10;
+    $('sourceDrawBudget').textContent=error || (overflow?`Drawing exceeds the ${available} available source${available===1?'':'s'}. Increase Source spacing or undo a stroke.`:`${points.length} new sources · ${cfg.waves_list.length} existing · ${MAX_SOURCES} maximum`);
+    $('sourceDrawBudget').classList.toggle('form-error',!!error||overflow);
+    $('sourceDrawUndo').disabled=!sourceStrokes.length||!!sourceGesture;$('sourceDrawClear').disabled=!sourceStrokes.length||!!sourceGesture;
+    $('sourceApplyButton').disabled=!!error||overflow||!points.length||!!sourceGesture;
+}
 function sync_source_pattern() {
     const pattern=editIndex===null?$('sourcePattern').value:'single';
-    $('sourceCountField').hidden=pattern==='single';$('sourceCircle').hidden=pattern!=='circle';$('sourceLine').hidden=pattern!=='line';$('sourceCenter').hidden=pattern==='line';
-    for(const id of ['sourceCountField','sourceCircle','sourceLine','sourceCenter']) for(const input of $(id).querySelectorAll('input')) input.disabled=$(id).hidden;
+    $('sourceCountField').hidden=!['circle','line'].includes(pattern);$('sourceCircle').hidden=pattern!=='circle';$('sourceLine').hidden=pattern!=='line';$('sourceCenter').hidden=!['single','circle'].includes(pattern);$('sourceFreehand').hidden=pattern!=='freehand';
+    for(const id of ['sourceCountField','sourceCircle','sourceLine','sourceCenter','sourceFreehand']) for(const input of $(id).querySelectorAll('input')) input.disabled=$(id).hidden;
     $('sourcePatternField').hidden=editIndex!==null;
     $('edit_x').parentElement.firstChild.textContent=pattern==='circle'?'Center X':'X';$('edit_y').parentElement.firstChild.textContent=pattern==='circle'?'Center Y':'Y';
+    $('sourceApplyButton').disabled=false;$('resonatorError').textContent='';draw_source_editor();
 }
+function source_pointer(event,mapping) {
+    const bounds=$('sourceDrawCanvas').getBoundingClientRect(),p=mapping.pointAt(Math.max(bounds.left+1,Math.min(bounds.right-1,event.clientX)),Math.max(bounds.top+1,Math.min(bounds.bottom-1,event.clientY)));
+    $('sourceDrawCoordinates').textContent=`x: ${p.x.toFixed(3)} · y: ${p.y.toFixed(3)}`;
+    // The preview shows rotated positions; store the inverse so Apply stays under the pointer.
+    const a=config.get().resonatorRotationDegrees*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    return {x:p.x*c+p.y*s,y:-p.x*s+p.y*c};
+}
+$('sourceSpacing').addEventListener('input',draw_source_editor);
+$('sourceDrawUndo').addEventListener('click',()=>{sourceStrokes.pop();$('resonatorError').textContent='';draw_source_editor();});
+$('sourceDrawClear').addEventListener('click',()=>{sourceStrokes=[];$('resonatorError').textContent='';draw_source_editor();});
+for(const [id,factor]of [['sourceDrawZoomIn',1/1.5],['sourceDrawZoomOut',1.5]])$(id).addEventListener('click',()=>{sourceDrawExtent=Math.max(.001,Math.min(2e6,(sourceDrawExtent||10)*factor));draw_source_editor();});
+$('sourceDrawHome').addEventListener('click',()=>{sourceDrawExtent=null;draw_source_editor();});
+$('sourceDrawCanvas').addEventListener('pointerdown',event=>{
+    if(event.button!==0||!sourceDrawMapping||sourceGesture)return;
+    event.preventDefault();$('sourceDrawCanvas').setPointerCapture(event.pointerId);sourceGesture={pointer:event.pointerId,mapping:sourceDrawMapping,points:[source_pointer(event,sourceDrawMapping)]};$('resonatorError').textContent='';draw_source_editor();
+});
+$('sourceDrawCanvas').addEventListener('pointermove',event=>{
+    const mapping=sourceGesture?.mapping||sourceDrawMapping;if(!mapping)return;
+    const p=source_pointer(event,mapping);if(!sourceGesture||sourceGesture.pointer!==event.pointerId)return;
+    const points=sourceGesture.points,last=points.at(-1),minimum=mapping.extent/Math.max(1,$('sourceDrawCanvas').clientHeight);
+    if(Math.hypot(p.x-last.x,p.y-last.y)>minimum) {
+        if(points.length>=8192)sourceGesture.error='This stroke is too long. Draw shorter strokes.';
+        else points.push(p);
+    }
+    draw_source_editor();
+});
+function finish_source_gesture(event,cancel=false) {
+    if(!sourceGesture||sourceGesture.pointer!==event.pointerId)return;
+    const gesture=sourceGesture;sourceGesture=null;
+    if(!cancel&&!gesture.error){const p=source_pointer(event,gesture.mapping),last=gesture.points.at(-1);if(p.x!==last.x||p.y!==last.y)gesture.points.push(p);sourceStrokes.push(gesture.points);}
+    if(gesture.error)$('resonatorError').textContent=gesture.error;
+    draw_source_editor();
+}
+$('sourceDrawCanvas').addEventListener('pointerup',event=>finish_source_gesture(event));$('sourceDrawCanvas').addEventListener('pointercancel',event=>finish_source_gesture(event,true));
+$('sourceDrawCanvas').addEventListener('lostpointercapture',event=>finish_source_gesture(event,true));
+$('resonatorModal').addEventListener('close',()=>{sourceStrokes=[];sourceGesture=null;sourceDrawMapping=null;sourceDrawExtent=null;});
+new ResizeObserver(draw_source_editor).observe($('sourceDrawCanvas'));
 $('sourcePattern').addEventListener('change',sync_source_pattern);
 function edit_resonator(index=null) {
-    editIndex=index;
+    editIndex=index;sourceStrokes=[];sourceGesture=null;sourceDrawMapping=null;sourceDrawExtent=null;
     const r=index===null?{...(config.get().waves_list[0]||{amplitude:1,frequency:2,phase_multiplier:-1,phase_offset:0,waveform:mode==='particles'?'sine':'sinc'}),x:0,y:0}:config.get().waves_list[index];
     for(const key of ['x','y','amplitude','frequency','phase_multiplier','phase_offset','waveform']) $('edit_'+key).value=r[key];
     $('sourcePattern').value='single';sync_source_pattern();
@@ -452,6 +507,7 @@ $('removeResonatorButton').addEventListener('click',()=>update_config({waves_lis
 $('resonatorForm').addEventListener('submit',event=>{
     event.preventDefault();
     try {
+        if(sourceGesture)throw new Error('Finish the current stroke before applying.');
         const r={};
         for(const key of ['x','y','amplitude','frequency','phase_multiplier','phase_offset']) {if(!$('edit_'+key).disabled&&$('edit_'+key).value==='')throw new Error('Complete every wave source field.');r[key]=Number($('edit_'+key).value);}
         r.waveform=mode==='particles'?'sine':$('edit_waveform').value;
@@ -459,7 +515,8 @@ $('resonatorForm').addEventListener('submit',event=>{
         if(editIndex===null) {
             list=add_sources(config.get().waves_list,mode,$('sourcePattern').value,r,{
                 count:Number($('sourceCount').value),radius:Number($('sourceCircleRadius').value),rotation:Number($('sourceCircleRotation').value),
-                startX:Number($('sourceStartX').value),startY:Number($('sourceStartY').value),endX:Number($('sourceEndX').value),endY:Number($('sourceEndY').value)
+                startX:Number($('sourceStartX').value),startY:Number($('sourceStartY').value),endX:Number($('sourceEndX').value),endY:Number($('sourceEndY').value),
+                strokes:sourceStrokes,spacing:Number($('sourceSpacing').value)
             });selectedIndex=config.get().waves_list.length;
         } else {list=[...config.get().waves_list];list[editIndex]=(mode==='particles'?validate_source:validate_resonator)(r);}
         update_config({waves_list:list});$('resonatorModal').close();
