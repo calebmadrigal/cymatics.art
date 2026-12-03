@@ -27,6 +27,9 @@
         [hidden] { display: none !important; }
         header { position: fixed; height: 64px; top: 0; width: 100%; z-index: 20; background: #1f2937; color: #fff; display: flex; justify-content: space-between; align-items: center; padding: 0 16px 0 10px; }
         .brand-group { display: flex; align-items: center; gap: 12px; }
+        .download-app { position: relative; display: flex; flex-shrink: 0; margin-right: 8px; }
+        .download-tooltip { position: absolute; top: calc(100% + 12px); left: 0; z-index: 30; width: max-content; max-width: min(320px, calc(100vw - 32px)); padding: 8px 10px; border: 1px solid #4b5563; border-radius: 5px; background: #1f2937; color: #fff; font: 14px/1.4 ui-sans-serif, system-ui; box-shadow: 0 4px 12px #0004; opacity: 0; visibility: hidden; pointer-events: none; }
+        .download-app:hover .download-tooltip, #downloadAppButton:focus-visible + .download-tooltip { opacity: 1; visibility: visible; }
         .logo { font-family: 'Arial Black', Arial, sans-serif; font-size: 32px; font-weight: 900; letter-spacing: -1.3px; color: #fff; padding-left: 10px; text-shadow: 0 0 3px #fff, 0 0 9px #ffffffd0, 0 0 17px #ffffff90, 0 0 28px #ffffff55; line-height: 1; white-space: nowrap; }
         .logo a, .logo a:visited, .logo a:hover, .logo a:active { color: inherit; text-decoration: none; }
         header button { color: #e5e7eb; border: 0; background: none; display: flex; align-items: center; gap: 8px; padding: 12px; font-size: 16px; }
@@ -159,6 +162,7 @@
             .brand-group { gap: 3px; min-width: 0; }
             .simulation-mode { flex-direction: column; gap: 3px; margin: 0 4px; width: 65px; flex-shrink: 0; font-size: 11px; line-height: 1; }
             #downloadAppButton { padding: 8px; }
+            .download-tooltip { position: fixed; top: 72px; left: 16px; right: 16px; width: auto; max-width: none; }
             header button { padding: 10px; }
             nav { display: none; position: absolute; top: 64px; right: 0; width: 142px; padding: 8px; background: #1f2937; border-radius: 0 0 0 6px; box-shadow: 0 6px 18px #0003; }
             nav.menu-open { display: flex; flex-direction: column; gap: 0; }
@@ -194,9 +198,9 @@
 <body>
     <header>
         <div class="brand-group"><h1 class="logo"><a href="https://cymatics.art">Cymatics.art</a></h1>
-            <button id="downloadAppButton" title="Download Cymatics.art with default settings" aria-label="Download offline copy">
+            <div class="download-app"><button id="downloadAppButton" aria-label="Download offline copy" aria-describedby="downloadAppTooltip">
                 <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
-            </button>
+            </button><span id="downloadAppTooltip" class="download-tooltip" role="tooltip">Download full cymatics.art app (a single HTML file).</span></div>
             <div class="mode simulation-mode"><span id="modeLabel">Particles</span><button id="modeToggle" class="switch" role="switch" aria-checked="false" aria-label="Continuous mode" title="Particles (left) / Continuous (right)"><span></span></button></div>
         </div>
         <nav id="navigation" aria-label="Main navigation"><button id="showShareButton" data-action="share" title="Share"><span>Share</span><svg class="w-5 h-5" fill="none" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500">
