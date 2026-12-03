@@ -1,3 +1,4 @@
+import { shape_path, validate_shape } from './shapes.js';
 // Interior walls are finite, two-sided capsules about one cell wide. Spatial
 // bins keep stencil reflection work local, including paths across wide kernels.
 export const MAX_WALL_ITEMS=512;
@@ -5,16 +6,17 @@ export const MAX_WALL_SEGMENTS=2048;
 export const WALL_TILE=16;
 const MAX_WALL_RECORDS=1000000,EMPTY=[];
 function coordinate(value){if(typeof value!=='number'||!Number.isFinite(value)||Math.abs(value)>1e6)throw new Error('Wall coordinates must be finite numbers between -1000000 and 1000000.');return value;}
-export function wall_points(wall){return wall.type==='point'?[{x:wall.x,y:wall.y}]:wall.type==='line'?[{x:wall.x1,y:wall.y1},{x:wall.x2,y:wall.y2}]:wall.points;}
+export function wall_points(wall){if(wall.type==='shape')return shape_path(wall);return wall.type==='point'?[{x:wall.x,y:wall.y}]:wall.type==='line'?[{x:wall.x1,y:wall.y1},{x:wall.x2,y:wall.y2}]:wall.points;}
 export function validate_walls(input){
     if(!Array.isArray(input)||input.length>MAX_WALL_ITEMS)throw new Error(`Use at most ${MAX_WALL_ITEMS} wall items.`);
     let count=0;
     const walls=input.map(wall=>{
         if(!wall||typeof wall!=='object')throw new Error('Invalid wall.');
+        if(wall.type==='shape'){const shape=validate_shape(wall);count+=shape_path(shape).length-1;return shape;}
         if(wall.type==='point'){count++;return {type:'point',x:coordinate(wall.x),y:coordinate(wall.y)};}
         if(wall.type==='line'){count++;return {type:'line',x1:coordinate(wall.x1),y1:coordinate(wall.y1),x2:coordinate(wall.x2),y2:coordinate(wall.y2)};}
         if(wall.type==='stroke'&&Array.isArray(wall.points)&&wall.points.length>=2&&wall.points.length<=MAX_WALL_SEGMENTS+1){count+=wall.points.length-1;return {type:'stroke',points:wall.points.map(p=>{if(!p)throw new Error('Invalid stroke point.');return {x:coordinate(p.x),y:coordinate(p.y)};})};}
-        throw new Error('Choose a point, line, or freehand wall.');
+        throw new Error('Choose a point, line, freehand wall, or shape.');
     });
     if(count>MAX_WALL_SEGMENTS)throw new Error(`Walls may contain at most ${MAX_WALL_SEGMENTS} points/segments. Simplify a stroke or remove a wall.`);
     return walls;

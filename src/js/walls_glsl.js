@@ -21,8 +21,8 @@ void accept_wall(inout WallHit hit,float t,vec2 normal){if(t>1.e-5&&t<=1.+1.e-5&
 WallHit first_wall_hit(vec2 from,vec2 point,ivec2 origin){
     WallHit hit=WallHit(2.,vec2(0.));vec2 delta=point-from;float distance=length(delta);if(distance<1.e-20)return hit;
     for(int i=0;i<128;i++){
-        if(i>=uWallCount)break;vec3 w=uWalls[i];float speed=dot(delta,w.xy);if(speed<=1.e-5*distance)continue;
-        if(uConcave){vec2 a=uStarEdges[i].xy,edge=uStarEdges[i].zw-a;float den=cross2(delta,edge);if(abs(den)<1.e-20)continue;vec2 v=a-from;float t=cross2(v,edge)/den,u=cross2(v,delta)/den;if(u>=-1.e-5&&u<=1.+1.e-5)accept_wall(hit,t,-w.xy);}
+        if(i>=uWallCount)break;vec3 w=outer_wall(i);float speed=dot(delta,w.xy);if(speed<=1.e-5*distance)continue;
+        if(uConcave){vec2 a=uBoundaryEdges[i].xy,edge=uBoundaryEdges[i].zw-a;float den=cross2(delta,edge);if(abs(den)<1.e-20)continue;vec2 v=a-from;float t=cross2(v,edge)/den,u=cross2(v,delta)/den;if(u>=-1.e-5&&u<=1.+1.e-5)accept_wall(hit,t,-w.xy);}
         else accept_wall(hit,(w.z-dot(from,w.xy))/speed,-w.xy);
     }
     vec4 header=interior_header(origin);float radius=uCell*.5;

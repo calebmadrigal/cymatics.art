@@ -78,11 +78,11 @@ export async function find_particle_loop(system,cfg,{maxPeriod=300,maxSteps=2000
     try{
         check();system.reset({...cfg,step:0,sourceStep:0});
         if(!system.domain.active)throw new Error('The boundary contains no active cells. Increase the grid size or adjust its dimensions.');
+        const after=Math.max(cfg.source_history?.at(-1)?.step||0,cfg.domain_history?.at(-1)?.step||0);
+        if(after>=maxSteps)throw new Error('The last source or simulation view change is beyond the search budget. Increase Search steps.');
+        await advance(after);stage='Looking for a repeating state';await yield_task(true);
         const period=source_period(cfg,maxPeriod,system.domain);
         if(period===null)throw new Error('No common source period fits the maximum loop length. Increase it or use source frequencies with a shorter common period.');
-        const after=cfg.source_history?.at(-1)?.step||0;
-        if(after>=maxSteps)throw new Error('The last source playback change is beyond the search budget. Increase Search steps.');
-        await advance(after);stage='Looking for a repeating state';await yield_task(true);
         if(period){
             let previous=point(),streak=0,cycles=0;
             try{for(;;){

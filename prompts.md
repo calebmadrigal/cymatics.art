@@ -348,6 +348,28 @@ Change the default speed to 60, and the wave source rotation to 0. Also fix the 
 
 ## Prompt 44 (executed on ChatGPT Sol 6.1 on 2026-12-03)
 
-TODO: For the particle version, Centralize wave sources, boundaries, and starting arrangement into a new section called Scene. Make it where the concept of boundaries and walls is unified, and the shapes used as outer boundaries (like hexagon, pentagram, etc) can also be added as internal walls. Make it where the buttons below are
+For the particle version, Centralize wave sources, boundaries, and starting arrangement into a new section called Scene. Make it where the concept of boundaries and walls is unified, and the shapes used as outer boundaries (like hexagon, pentagram, etc) can also be added as internal walls. Make it where the buttons below are the scene thumbnail in the side bar for Edit Scene. This opens the Scene modal (which is similar to the current Walls model. In it, there is a Wave Sources, Boundaries/Walls, and Starting Arrangement (if in advanced mode). For Wave Sources, Boundaries/Walls, and Starting Arrangement, the following things can be added: points, lines, freehand, and the currently supported boundaries (hexagon, pentagram, etc). Also add heart to this list. Move the rotation from the sidebar into the Scene modal. Keep Speed, Phase steps, Wave source playing, pulse wave sources, and on/off where they currently are. Make a change such that in basic mode, a speed slider is shown instead of an input, and phase steps is also hidden, but in Advanced mode, both fields show up as they currently are. Bump to version 3.5.0.
 
+
+## Prompt 45 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+Remove the text from the sidebar: "Pulsing gates source force while phase and existing waves continue. Changing pulse settings restarts at Step 0.  Wave sources playing is the master switch: turn it off to pause source force and phase while existing waves continue."
+
+Add a value text to the right of the x and y position in the upper left of the main display area which shows the current value of the cell selected (or in continuous mode, the point).
+
+Make it where, in the scene editor modal, if a value is changed and Apply is clicked, Update selected is automatically executed.
+
+Change the speed and phase steps to both always show sliders, but make it where, if the numeric value is clicked, that causes a small text area to appear where the exact value can be entered. Also make this change to the Smoothing slider and the Fuzzy level slider in continuous mode.
+
+Make it where, if there are no boundaries defined, no reflection from the square happen. Also make it so the implicit simulation boundary expands and contracts to match the rectangle of the main view area. Remove the text "Without an enclosure, the grid edges are damped."
+
+
+## Prompt 46 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+Change the background color field so that the box showing the color is on the same line as the "Background color" text, and is the same size as the Reverse color and invert color sliders. In the scene / wave editor, change the text field "Phase offset (radians)" to "Phase offset (rad)". Also, the borders now show the border color on the inside and outside of the border, rather than all the way through - make it where the border color colors the interior of the border as well as the edges.
+
+
+## Prompt 47 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+Move the Cell Rules below the View Controls section (in Advanced particle mode). And hide phase steps in basic mode.
 

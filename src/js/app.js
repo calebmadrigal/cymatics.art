@@ -1,3 +1,5 @@
+import { view_domain } from './domain.js';
+import { editable_slider } from './slider.js';
 // Nanostores + DOM listeners follow Cymatics.art and FuzzyGraph's coding style.
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
@@ -7,11 +9,12 @@ import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, source_force_at, record_sourc
 import { wall_points, wall_capsules, capsule_distance, validate_walls, simplify_stroke, MAX_WALL_ITEMS, MAX_WALL_SEGMENTS } from './walls.js';
 import { find_particle_loop } from './loops.js';
 import { create_system } from './cellular_glsl.js';
-import { default_config as continuous_defaults, validate_resonator, config_with_patch, build_sources, rotated_resonators, inside_boundary, reflection_limit, phase_at_step, BOUNDARIES as CONTINUOUS_BOUNDARIES } from './cymatics.js';
+import { default_config as continuous_defaults, validate_resonator, config_with_patch, build_sources, evaluate_field, rotated_resonators, inside_boundary, reflection_limit, phase_at_step, BOUNDARIES as CONTINUOUS_BOUNDARIES } from './cymatics.js';
 import { BOUNDARIES as PARTICLE_BOUNDARIES } from './cellular.js';
 import { create_renderer } from './cymatics_glsl.js';
 import { default_document, read_document, validate_mode, serialize_document } from './settings.js';
 import { add_sources, freehand_points } from './sources.js';
+import { create_scene_editor } from './scene_editor.js';
 import { add_png_config, read_png_config } from './png.js';
 import { supported_video_formats, video_export_formats, video_plan, video_phase, even_video_dimensions, video_filename, record_video } from './video.js';
 const $ = id => document.getElementById(id);
@@ -26,17 +29,22 @@ sessions = make_sessions(default_document());
 function make_sessions(doc) {
     return Object.fromEntries(['continuous','particles'].map(key => [key, { cfg: doc[key], renderer: sessions?.[key]?.renderer||null, scene: null, sceneKey: '', needsReset: true, target: 0, selectedIndex: 0, scrollTop: 0 }]));
 }
+let hudPointer=null;
 let renderer = null, scene = null, sceneKey = '', listKey = '', pointsKey = '', colorsKey = '';
 let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, frameRequested = false, toastTimer;
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null, saveView = null, saveZoomReference = 1, saveCropApplied = false;
 let loopBusy=false,loopController=null,loopSession=null,appliedLoop=null,loopPreviewFrame=null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
-const physicalKeys = ['sourcePulsing','pulseOnSteps','pulseOffSteps','walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
+const physicalKeys = ['sourcePulsing','pulseOnSteps','pulseOffSteps','walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','boundaryCenterX','boundaryCenterY','boundaryPoints','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
 function physical_key(cfg) { return JSON.stringify(physicalKeys.map(name=>cfg[name])); }
 function continuous_key(cfg) { return JSON.stringify(['waves_list','resonatorRotationDegrees','boundary','radius','sides','boundaryRotationDegrees','boundaryWidth','boundaryHeight','maxReflections'].map(key=>cfg[key])); }
+function particle_view(cfg) {
+    const bounds=$('mainView').getBoundingClientRect();return view_domain(cfg,Math.max(1,bounds.width)/Math.max(1,bounds.height));
+}
 function prepare_session(key, session) {
-    const cfg=session.cfg;
+    let cfg=session.cfg;
+    if(key==='particles'&&cfg.boundary==='None'&&!cfg.domain_view&&!cfg.snapshot&&!cfg.step)cfg=session.cfg={...cfg,domain_view:particle_view(cfg)};
     if(!session.renderer) session.renderer=key==='particles'?create_system(canvases[key]):create_renderer(canvases[key]);
     if(key==='particles' && session.needsReset) {
         session.renderer.reset(cfg,cfg.snapshot||null);
@@ -56,7 +64,7 @@ function activate_mode(nextMode) {
     restoreEpoch++; restoring=false;
     mode=nextMode;canvas=canvases[mode];renderer=session.renderer;scene=session.scene;sceneKey=session.sceneKey;
     for(const key of ['continuous','particles']) { canvases[key].hidden=key!==mode;canvases[key].id=key===mode?'mainCanvas':key+'Canvas'; }
-    pointers.clear();previousGesture=null;elapsed=0;previousTime=null;listKey=pointsKey='';
+    hudPointer=null;$('coordinates').hidden=true;pointers.clear();previousGesture=null;elapsed=0;previousTime=null;listKey=pointsKey='';
     selectedIndex=session.selectedIndex;config.set(session.cfg);document.querySelector('.sidebar-content').scrollTop=session.scrollTop;
     if(mode==='particles' && session.target>renderer.step) { restoring=true;const epoch=restoreEpoch;requestAnimationFrame(()=>restore_to_step(session.target,epoch)); }
     request_render();
@@ -74,10 +82,10 @@ function apply_config(candidate, restore=false) {
     if(mode==='particles') {
         const key=physical_key(next), snapshot=next.snapshot, target=next.step;
         if(renderer && (restore || sceneKey!==key)) {
-            const resetCfg={...next,...(!restore?{source_history:[]}: {})};
+            const resetCfg={...next,...(!restore?{source_history:[],domain_history:[],domain_view:next.boundary==='None'?particle_view(next):null}: {})};
             renderer.reset(resetCfg,restore?snapshot:null);
             restoreEpoch++;restoring=false;sceneKey=key;scene={geometry:renderer.domain.geometry};
-            if(!restore) next.source_history=[];
+            if(!restore){next.source_history=[];Object.assign(next,renderer.domain_settings());}
             sessions.particles.target=restore&&!snapshot?target:0;
             if(sessions.particles.target>renderer.step) { restoring=true;const epoch=restoreEpoch;requestAnimationFrame(()=>restore_to_step(target,epoch)); }
         }
@@ -112,7 +120,7 @@ function export_mode(key,includeCells=true) {
     if(session.needsReset || !session.renderer) {
         const copy={...cfg};if(!includeCells) delete copy.snapshot;return copy;
     }
-    return {...cfg,step:includeCells?session.renderer.step:session.target||session.renderer.step,sourceStep:session.renderer.sourceStep,...(includeCells?{snapshot:session.renderer.snapshot()}: {})};
+    return {...cfg,...session.renderer.domain_settings(includeCells?session.renderer.step:session.target||session.renderer.step),step:includeCells?session.renderer.step:session.target||session.renderer.step,sourceStep:session.renderer.sourceStep,...(includeCells?{snapshot:session.renderer.snapshot()}: {})};
 }
 function export_config(includeCells=true,view=null) {
     const modes=Object.fromEntries(['continuous','particles'].map(key=>[key,export_mode(key,includeCells)]));
@@ -188,9 +196,9 @@ function update_color_preview(cfg) {
 
 // Control detail changes visibility only, without resetting either simulation.
 function sync_control_visibility() {
-    for(const element of document.querySelectorAll('[data-mode], [data-advanced]')) {
+    for(const element of document.querySelectorAll('[data-mode], [data-advanced], [data-basic]')) {
         const advancedOnly=element.hasAttribute('data-advanced')&&(!element.dataset.advanced||element.dataset.advanced===mode);
-        element.hidden=!!(element.dataset.mode&&element.dataset.mode!==mode)||(!advancedMode&&advancedOnly);
+        element.hidden=!!(element.dataset.mode&&element.dataset.mode!==mode)||(!advancedMode&&advancedOnly)||(advancedMode&&element.hasAttribute('data-basic'));
     }
     set_switch('advancedModeToggle',advancedMode);$('controlsModeLabel').textContent=advancedMode?'Advanced':'Basic';
 }
@@ -262,10 +270,11 @@ function sync_ui(cfg) {
     $('ruleHint').textContent=cfg.cellRule==='Custom'?'Custom convolution; signed weights and an unbalanced center can amplify motion.':cfg.cellRule==='Gaussian diffusion'?'First-order diffusion smooths cell values. Other rules evolve displacement and velocity.':cfg.cellRule==='Mexican hat waves'?'Signed inner and outer rings create growing, textured interactions.':'Normalized neighbor coupling produces waves. A radial kernel reduces visible lattice directions.';
     if(renderer?.domain) {
         const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} ${d.cellShape==='hexagon'?'hexagonal':'square'} cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
-        $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Finite grid with damped outer edges.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
+        $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Open scene · the simulation follows the view.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
     }
     }
-    if(renderer&&scene) update_position_preview(cfg);
+    if(particle)sceneEditor.updateThumbnail(cfg);
+    else if(renderer&&scene) update_position_preview(cfg);
     update_color_preview(cfg); request_render();
 }
 function render() {
@@ -274,10 +283,16 @@ function render() {
     const width=Math.max(1,Math.round(bounds.width*ratio)),height=Math.max(1,Math.round(bounds.height*ratio));
     if(canvas.width!==width||canvas.height!==height) { canvas.width=width; canvas.height=height; }
     try {
+        if(mode==='particles'&&!restoring)renderer.reframe(particle_view(config.get()));
         sampledRange=renderer.draw(config.get(),scene); $('minDisplay').textContent=sampledRange.min.toPrecision(3); $('maxDisplay').textContent=sampledRange.max.toPrecision(3);
         if(mode==='particles'){const status=`Wave Sources: ${source_force_at(config.get(),renderer.step)?'On':'Off'}`;if($('sourceStatus').textContent!==status)$('sourceStatus').textContent=status;}
         $('renderStatus').textContent=mode==='particles'?`Step: ${renderer.step}`:`${config.get().waves_list.length} wave sources · ${scene.sources.length-config.get().waves_list.length} reflected paths`;
         $('currentPhase').textContent=`Phase: ${(mode==='particles'?(renderer.sourceStep/config.get().steps*TAU)%TAU:config.get().phase).toFixed(3)} rad${restoring?' · restoring…':''}`;
+        if(hudPointer){
+            const point=screen_to_world(hudPointer.x-bounds.left,hudPointer.y-bounds.top,bounds.width,bounds.height,config.get());
+            const value=mode==='particles'?renderer.value_at(point):evaluate_field(point,scene,config.get());
+            $('coordinates').textContent=`x: ${point.x.toFixed(4)}  y: ${point.y.toFixed(4)}  value: ${value===null?'—':Number.isFinite(value)?value.toPrecision(6):String(value)}`;$('coordinates').hidden=false;
+        }
         $('errorBanner').hidden=true;
     } catch(error) { show_error(error); }
 }
@@ -294,6 +309,9 @@ for(const input of document.querySelectorAll('[data-config]')) {
         try { update_config(patch); } catch(error) { input.setCustomValidity(error.message); }
     }
     input.addEventListener('input',commit); input.addEventListener('change',()=>{ commit(); if(!input.checkValidity()||input.value==='') { toast(input.validationMessage||'A value is required.'); input.setCustomValidity(''); input.value=config.get()[input.dataset.config]; } });
+}
+for(const button of document.querySelectorAll('[data-slider-value]')) {
+    const input=$(button.dataset.sliderValue);editable_slider(input,button,{getValue:()=>config.get()[input.dataset.config],commit:value=>update_config({[input.dataset.config]:value})});
 }
 for(const button of document.querySelectorAll('[data-switch]')) button.addEventListener('click',()=>update_config({[button.dataset.switch]:!config.get()[button.dataset.switch]}));
 $('playPauseButton').addEventListener('click',()=>update_config(mode==='particles'?{playing:!config.get().playing}:{phaseMode:config.get().phaseMode==='animated'?'fixed':'animated'}));
@@ -595,7 +613,8 @@ $('zoomOutButton').addEventListener('click', () => zoom(1.5));
 $('homeButton').addEventListener('click',()=>{
     if(!renderer) return;
     const bounds=canvas.getBoundingClientRect(),cfg=config.get();
-    if(mode==='particles') {const d=renderer.domain;update_config({xCenter:0,yCenter:0,yHeight:1.08*Math.max(d.worldHeight,d.worldWidth*bounds.height/bounds.width),rotationDegrees:0});}
+    if(mode==='particles'&&cfg.boundary==='None'){const extent=Math.max(3,...cfg.waves_list.map(p=>Math.hypot(p.x,p.y)),...cfg.walls_list.flatMap(w=>wall_points(w).map(p=>Math.hypot(p.x,p.y))),...cfg.starting_points.map(p=>Math.hypot(p.x,p.y)));update_config({xCenter:0,yCenter:0,yHeight:extent*2.4*Math.max(1,bounds.height/bounds.width),rotationDegrees:0});}
+    else if(mode==='particles') {const d=renderer.domain;update_config({xCenter:0,yCenter:0,yHeight:1.08*Math.max(d.worldHeight,d.worldWidth*bounds.height/bounds.width),rotationDegrees:0});}
     else {const extent=Math.max(['Rectangle','Ellipse'].includes(cfg.boundary)?Math.hypot(cfg.boundaryWidth,cfg.boundaryHeight)/2:cfg.boundary==='None'?0:cfg.radius,...cfg.waves_list.map(r=>Math.hypot(r.x,r.y)),2);update_config({xCenter:0,yCenter:0,yHeight:extent*2.2*Math.max(1,bounds.height/bounds.width),rotationDegrees:0});}
 });
 for(const surface of Object.values(canvases)) surface.addEventListener('wheel', event => {
@@ -615,8 +634,7 @@ for(const surface of Object.values(canvases)) surface.addEventListener('pointerd
 });
 for(const surface of Object.values(canvases)) surface.addEventListener('pointermove', event => {
     const bounds = canvas.getBoundingClientRect();
-    const point = screen_to_world(event.clientX - bounds.left, event.clientY - bounds.top, bounds.width, bounds.height, config.get());
-    $('coordinates').textContent = `x: ${point.x.toFixed(4)}  y: ${point.y.toFixed(4)}`; $('coordinates').hidden = false;
+    hudPointer={x:event.clientX,y:event.clientY};request_render();
     if (!pointers.has(event.pointerId)) return;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     const next = gesture(), cfg = config.get();
@@ -629,7 +647,7 @@ for(const surface of Object.values(canvases)) surface.addEventListener('pointerm
     previousGesture = next;
 });
 for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) for(const surface of Object.values(canvases)) surface.addEventListener(name, event => { pointers.delete(event.pointerId); previousGesture = pointers.size ? gesture() : null; });
-for(const surface of Object.values(canvases)) surface.addEventListener('pointerleave', () => { $('coordinates').hidden = true; });
+for(const surface of Object.values(canvases)) surface.addEventListener('pointerleave', () => { hudPointer=null;$('coordinates').hidden = true; });
 $('gotoButton').addEventListener('click', () => {
     const cfg = config.get(); $('gotoX').value = cfg.xCenter; $('gotoY').value = cfg.yCenter; $('gotoHeight').value = cfg.yHeight;
     $('gotoError').textContent = ''; open_dialog('gotoModal');
@@ -1049,12 +1067,13 @@ for(const [key,surface] of Object.entries(canvases)) {
         try{activate_mode(key);toast('Graphics restored. The simulation restarted.');}catch(error){show_error(error);}
     });
 }
+const sceneEditor=create_scene_editor({getConfig:()=>config.get(),apply:update_config,isAdvanced:()=>advancedMode,openDialog:open_dialog,onApplied:()=>toast('Scene applied.')});
 try {
     const params=new URLSearchParams(location.search),embedded=JSON.parse($('savedConfig').textContent);
     const candidate=params.has('config')?JSON.parse(params.get('config')):embedded;
     try {load_document(candidate);}catch(error){load_document(null);toast(`Could not restore settings: ${error.message}`);}
 } catch(error) {show_error(error);}
 config.subscribe(sync_ui);
-new ResizeObserver(()=>{if(renderer&&scene)update_position_preview(config.get());}).observe($('resonatorCanvas'));
+new ResizeObserver(()=>{if(mode==='continuous'&&renderer&&scene)update_position_preview(config.get());}).observe($('resonatorCanvas'));
 new ResizeObserver(request_render).observe($('mainView'));
 requestAnimationFrame(animate);

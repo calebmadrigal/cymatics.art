@@ -12,7 +12,7 @@ export function rotate_point(point, degrees) {
     return { x: point.x * c - point.y * s, y: point.x * s + point.y * c };
 }
 
-export function boundary_geometry(cfg) {
+function origin_geometry(cfg) {
     if (cfg.boundary === 'None') return { kind: 0, vertices: [], edges: [] };
     if (cfg.boundary === 'Binary Split') {
         // Rotate both the wall segments and the clipping normal.
@@ -32,6 +32,15 @@ export function boundary_geometry(cfg) {
         const vertices = Array.from({ length: count }, (_, i) => rotate_point({ x: w * Math.cos(TAU * i / count), y: h * Math.sin(TAU * i / count) }, cfg.boundaryRotationDegrees ?? 0));
         return { kind: 1, vertices, edges: vertices.map((p, i) => [p, vertices[(i + 1) % count]]) };
     }
+    if (cfg.boundary === 'Heart') {
+        const vertices = Array.from({length: 96}, (_, i) => {
+            const t=TAU*i/96;
+            return {x:16*Math.sin(t)**3, y:13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t)+2.5};
+        });
+        const scale=cfg.radius/Math.max(...vertices.map(p=>Math.hypot(p.x,p.y)));
+        return polygon_geometry(vertices.reverse().map(p=>rotate_point({x:p.x*scale,y:p.y*scale},cfg.boundaryRotationDegrees??0)),true);
+    }
+    if (cfg.boundary === 'Freehand') return polygon_geometry(cfg.boundaryPoints.map(p=>rotate_point(p,cfg.boundaryRotationDegrees??0)),true);
     if (cfg.boundary === 'Pentagram' || cfg.boundary === 'Hexagram') {
         const points = cfg.boundary === 'Pentagram' ? 5 : 6;
         const inner = Math.cos(TAU/points) / Math.cos(Math.PI/points);
@@ -47,6 +56,16 @@ export function boundary_geometry(cfg) {
     const angle = (n === 4 ? Math.PI / 4 : Math.PI / 2) + (cfg.boundaryRotationDegrees ?? 0) * Math.PI / 180;
     const vertices = Array.from({ length: n }, (_, i) => ({ x: cfg.radius * Math.cos(TAU * i / n + angle), y: cfg.radius * Math.sin(TAU * i / n + angle) }));
     return { kind: 1, vertices, edges: vertices.map((v, i) => [v, vertices[(i + 1) % n]]) };
+}
+
+// Closed scene outlines share the same geometry for masking, reflections and export.
+export function polygon_geometry(vertices, concave = false) {
+    return {kind:1, concave, vertices, edges:vertices.map((p,i)=>[p,vertices[(i+1)%vertices.length]])};
+}
+export function boundary_geometry(cfg) {
+    const geometry=origin_geometry(cfg), x=cfg.boundaryCenterX??0, y=cfg.boundaryCenterY??0;
+    if(geometry.kind!==1 || (!x&&!y)) return geometry;
+    return polygon_geometry(geometry.vertices.map(p=>({x:p.x+x,y:p.y+y})),!!geometry.concave);
 }
 
 export function inside_boundary(p, geometry, radius) {
