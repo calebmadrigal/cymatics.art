@@ -45,6 +45,6 @@ const {pathToFileURL}=require('node:url');const {chromium}=require(process.env.P
   },new URL(url).origin);
   for(const result of physics.results){assert.equal(result.error,0,JSON.stringify(result));assert.ok(result.delta<.002,JSON.stringify(result));}assert.equal(physics.counts[0].red,0);assert.ok(physics.counts[0].background>0);assert.ok(physics.counts[1].red>0);assert.ok(physics.counts[2].red>physics.counts[1].red);
   console.log('PASS square/hex GPU wall parity across outer boundaries, wide kernels and 0/50/100/200% reflection power; configurable interior borders and obstacle backgrounds');
-  assert.deepEqual(errors,[]);console.log('PASS deterministic Share replay with walls, PNG restore, offline wall editor, Escape cancellation, mobile layout and v3.4.1 download');console.log('Artifacts:',output);
+  assert.deepEqual(errors,[]);console.log('PASS deterministic Share replay with walls, PNG restore, offline wall editor, Escape cancellation, mobile layout and v3.4.2 download');console.log('Artifacts:',output);
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.4.1 — continuous and particle wave art
+Cymatics.art 3.4.2 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -65,7 +65,7 @@ The **Particles / Continuous** switch sits beside Download in the top bar. Both 
 - **Starting Arrangement (Particles):** a default displacement and a list of signed starting points, including a circle generator. Initial velocity is zero. Changing physical settings restarts the grid; colors, smoothing, speed, and camera changes preserve it.
 - **Cell Rules (Particles):** circular ripples, Gaussian waves/diffusion, cardinal, diagonal, horizontal, vertical, Mexican hat, or Custom. Square kernels have independent width and height (1–15); hexagonal kernels have radius 0–7. Radius 1 contains seven hexagons. Custom editing opens a modal arranged to match the lattice. Coefficients for each shape are remembered independently. Coupling sets propagation and Damping removes energy.
 - **View and Color:** Continuous Fuzzy Level or particle Smoothing, independent Min/Max Override, rotation, all FuzzyGraph color maps and adjustments, and Background Color. Overrides remain until explicitly changed. Drag/pinch or use +/−, Home, and Go to coordinates. Fullscreen hides the sidebar and navigation; Escape exits. On mobile, the sidebar slides down.
-- **Save:** one shared modal provides PNG, JSON, and video. Crop to boundary appears when a closed boundary is fully visible; pixel margin works for images and videos and is included inside the chosen output dimensions. PNG backgrounds outside the crop are transparent; video uses Background Color.
+- **Save:** one shared modal provides PNG, JSON, and video. Crop to boundary is a one-time button below Width and Height. It preserves the chosen Width and Height and fits the boundary by adjusting zoom and framing, with at least the requested pixel margin on each side. Width, Height, and Zoom (%) remain freely editable afterward; resolution presets retain the current output ratio. Zoom starts at the current main-view zoom (100% is the default view for that mode) and changes export framing without changing the live view. Margin is applied only when Crop to boundary is clicked. PNG backgrounds outside the crop are transparent; video uses Background Color.
 
 Each source is a JSON object in `waves_list`:
 
@@ -75,9 +75,9 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.4.1**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.4.2**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
-Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with the current configuration, using the same state capture as the top-bar Download app button. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
+Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with the current configuration, including both modes and particle state. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 
 PNG, JSON, and App (HTML) saved through the Save dialog preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. Share includes both modes without the grid snapshot; the particle simulation replays from the beginning to the saved step. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
 

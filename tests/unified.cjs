@@ -53,7 +53,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         await page.locator('#showShareButton').click();const shared=new URL(await page.locator('#shareURL').inputValue()),doc=JSON.parse(shared.searchParams.get('config'));await close('shareModal');
         assert.equal(shared.origin,'https://cymatics.art');assert.equal(shared.pathname,'/');assert.equal(Object.hasOwn(doc.particles,'snapshot'),false);assert.equal(doc.particles.step,5);
         await page.goto(url+'?config='+encodeURIComponent(JSON.stringify(doc)));await page.waitForFunction(()=>document.getElementById('renderStatus').textContent==='Step: 5');current=await snapshot();assert.deepEqual(current.particles.snapshot,particle.snapshot);assert.equal(current.particles.sourceStep,4);
-        await mode('Continuous');const {item,file:html}=await download('downloadAppButton');assert.equal(item.suggestedFilename(),'Cymatics.art_3.4.1.html');
+        await mode('Continuous');const {item,file:html}=await download('downloadAppButton');assert.equal(item.suggestedFilename(),'Cymatics.art_3.4.2.html');
         const offline=await browser.newPage({acceptDownloads:true});await offline.context().setOffline(true);await offline.goto(pathToFileURL(html).href);await offline.waitForFunction(()=>document.getElementById('renderStatus').textContent.includes('reflected paths'));await offline.locator('#modeToggle').click();await offline.waitForFunction(()=>document.getElementById('renderStatus').textContent==='Step: 5');assert.equal(await offline.locator('#cellShapeToggle').getAttribute('aria-checked'),'true');assert.equal(await offline.locator('#errorBanner').isVisible(),false);await offline.close();await page.context().setOffline(false);
         await mode('Particles');await page.screenshot({path:path.join(output,'particles-desktop.png')});
         // A manual step interrupts URL replay; a subsequent share must use the actual step.
@@ -66,7 +66,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
         if(await page.locator('#advancedModeToggle').getAttribute('aria-checked')==='false')await page.locator('#advancedModeToggle').click();
         await page.locator('#cellRule').scrollIntoViewIfNeeded();await page.locator('#editKernelButton').click();await page.screenshot({path:path.join(output,'kernel-mobile.png')});await close('kernelModal');
         await mode('Continuous');assert.equal(await page.locator('#phaseControls').isVisible(),true);assert.equal(await page.locator('#startingHeading').isVisible(),false);
-        await page.locator('#mobileMenuButton').click();await page.locator('#showHelpButton').click();assert.equal(await page.locator('#appVersion').textContent(),'3.4.1');await page.screenshot({path:path.join(output,'help-mobile.png')});await close('helpModal');
-        assert.deepEqual(errors,[]);console.log('PASS mode switch state/camera/colors, all source arrangements, two-mode JSON, deterministic Share, offline mode switching, mobile dialogs and v3.4.1');console.log('Artifacts:',output);
+        await page.locator('#mobileMenuButton').click();await page.locator('#showHelpButton').click();assert.equal(await page.locator('#appVersion').textContent(),'3.4.2');await page.screenshot({path:path.join(output,'help-mobile.png')});await close('helpModal');
+        assert.deepEqual(errors,[]);console.log('PASS mode switch state/camera/colors, all source arrangements, two-mode JSON, deterministic Share, offline mode switching, mobile dialogs and v3.4.2');console.log('Artifacts:',output);
     }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

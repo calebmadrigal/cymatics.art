@@ -321,4 +321,13 @@ Remove the Next Step button (below the play/pause button) from the main display 
 Change the logic so that the top-level download app button no longer stores the current configuration in it (to save on the file size). Bump to version 3.4.1.
 
 
+## Prompt 39 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Make it where in save video, if "Crop to boundary" is defined, and the user changes the video settings, the aspect ratio set by the crop to boundary logic doesn't force the values to stay in that aspect ratio. Move the Crop to boundary section below the Width and Height, and make it a button instead of a checkmark. But also make it where. Also add a zoom field (which shows the current zoom). This will allow the user to zoom increase or reduce the zoom at will. Bump to version 3.4.2.
+
+
+## Prompt 40 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Make it where, for the share link in particle mode, it makes it where it is playing by default when the link is opened (if it was in play mode when shared).
+
 
