@@ -13,9 +13,9 @@ export function default_config() {
     const cfg = {
         app: 'Cymatics.art/Particles', version: 1, playing: true, advanced: false,
         numResonators: 6, distance: 3, amplitude: 1, frequency: 1, phase_multiplier: -1,
-        sourcesPlaying: true, sourcePulsing: true, pulseOnSteps: 30, pulseOffSteps: 60, source_history: [], sourceStep: 0,
+        sourcesPlaying: true, sourcePulsing: true, pulseOnSteps: 60, pulseOffSteps: 120, source_history: [], sourceStep: 0,
         waves_list: [],
-        resonatorRotationDegrees: 90, speed: 30, steps: 60, sourceRadius: 1.5,
+        resonatorRotationDegrees: 0, speed: 60, steps: 60, sourceRadius: 1.5,
         boundary: 'Hexagon', radius: 9, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 90,
         walls_list: [], reflectionPower: 100, gridWidth: 512, gridHeight: 512,
         defaultValue: 0, starting_points: [],

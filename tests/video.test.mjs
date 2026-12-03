@@ -17,7 +17,7 @@ test('video chooses MP4 first, then WebM, and tolerates unavailable encoders', (
 
 test('video duration covers complete cycles at the selected phase speed and FPS', () => {
     const cfg = default_config();
-    assert.deepEqual(video_plan(cfg, settings), { ...settings, framesPerCycle: 30, totalFrames: 90, duration: 3 });
+    assert.deepEqual(video_plan(cfg, settings), { ...settings, framesPerCycle: 15, totalFrames: 45, duration: 1.5 });
     const plan = video_plan({ ...cfg, steps: 7, speed: 3 }, { ...settings, fps: 24, cycles: 2 });
     assert.equal(plan.framesPerCycle, 56); assert.equal(plan.totalFrames, 112); assert.equal(plan.duration, 112 / 24);
     assert.equal(video_plan({ ...cfg, steps: 1, speed: 100 }, settings).framesPerCycle, 1);

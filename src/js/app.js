@@ -194,6 +194,18 @@ function sync_control_visibility() {
     }
     set_switch('advancedModeToggle',advancedMode);$('controlsModeLabel').textContent=advancedMode?'Advanced':'Basic';
 }
+function sync_source_selection() {
+    $('resonatorsList').value=selectedIndex;
+    for(const row of $('mobileSourcesList').children)row.setAttribute('aria-selected',String(Number(row.dataset.sourceIndex)===selectedIndex));
+    const row=$('mobileSourcesList').children[selectedIndex];
+    if(row)$('mobileSourcesList').setAttribute('aria-activedescendant',row.id);else $('mobileSourcesList').removeAttribute('aria-activedescendant');
+}
+function sync_mobile_sources() {
+    $('mobileSourcesList').replaceChildren(...Array.from($('resonatorsList').options,option=>{
+        const row=document.createElement('button');row.type='button';row.id='mobile-source-'+option.value;row.dataset.sourceIndex=option.value;row.tabIndex=-1;row.setAttribute('role','option');row.textContent=option.textContent;row.title=option.title;return row;
+    }));
+    sync_source_selection();
+}
 function sync_ui(cfg) {
     for(const input of document.querySelectorAll('[data-config]')) {
         if(!Object.hasOwn(cfg,input.dataset.config)) continue;
@@ -232,7 +244,7 @@ function sync_ui(cfg) {
     if(nextListKey!==listKey) {
         listKey=nextListKey; selectedIndex=Math.max(0,Math.min(selectedIndex,cfg.waves_list.length-1));
         $('resonatorsList').replaceChildren(...cfg.waves_list.map((r,i)=>{ const option=document.createElement('option'); option.value=i; option.textContent=`${i+1}. ${r.waveform} (${+r.x.toFixed(2)}, ${+r.y.toFixed(2)})`; option.title=`Amplitude ${r.amplitude}, frequency ${r.frequency}, phase ×${r.phase_multiplier} + ${r.phase_offset}`; return option; }));
-        $('resonatorsList').value=selectedIndex;
+        sync_mobile_sources();
     }
     $('addResonatorButton').disabled=cfg.waves_list.length>=MAX_SOURCES; $('editResonatorButton').disabled=!cfg.waves_list.length;$('removeResonatorButton').disabled=!cfg.waves_list.length;
     if(particle) {
@@ -511,8 +523,19 @@ function edit_resonator(index=null) {
     $('sourcePattern').value='single';sync_source_pattern();
     $('resonatorError').textContent='';$('resonatorModalTitle').textContent=index===null?'Add wave sources':`Edit wave source ${index+1}`;open_dialog('resonatorModal');
 }
-$('resonatorsList').addEventListener('change',()=>{selectedIndex=Number($('resonatorsList').value);update_position_preview(config.get());});
+$('resonatorsList').addEventListener('change',()=>{selectedIndex=Number($('resonatorsList').value);sync_source_selection();update_position_preview(config.get());});
 $('resonatorsList').addEventListener('dblclick',()=>{if(config.get().waves_list.length)edit_resonator(selectedIndex);});
+$('mobileSourcesList').addEventListener('click',event=>{
+    const row=event.target.closest('[data-source-index]');if(!row)return;
+    selectedIndex=Number(row.dataset.sourceIndex);sync_source_selection();$('mobileSourcesList').focus({preventScroll:true});update_position_preview(config.get());
+});
+$('mobileSourcesList').addEventListener('keydown',event=>{
+    const count=config.get().waves_list.length;if(!count)return;
+    if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){
+        event.preventDefault();selectedIndex=event.key==='Home'?0:event.key==='End'?count-1:Math.max(0,Math.min(count-1,selectedIndex+(event.key==='ArrowDown'?1:-1)));sync_source_selection();$('mobileSourcesList').children[selectedIndex].scrollIntoView({block:'nearest'});update_position_preview(config.get());
+    }
+});
+$('mobileSourcesList').addEventListener('dblclick',()=>{if(config.get().waves_list.length)edit_resonator(selectedIndex);});
 $('addResonatorButton').addEventListener('click',()=>edit_resonator());$('editResonatorButton').addEventListener('click',()=>edit_resonator(selectedIndex));
 $('removeResonatorButton').addEventListener('click',()=>update_config({waves_list:config.get().waves_list.filter((_,i)=>i!==selectedIndex)}));
 $('resonatorForm').addEventListener('submit',event=>{

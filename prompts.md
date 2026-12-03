@@ -341,5 +341,13 @@ Change the save HTML file logic to fast forward (as is done in share) instead of
 Make the tool tip be immediate when mousing over the Download button, and make the text say "Download full cymatics.art app (a single HTML file)." Also add a little more spacing between the download button and the Particle/Continuous Selector.
 
 
+## Prompt 43 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+Change the default speed to 60, and the wave source rotation to 0. Also fix the bug where on mobile, the list items (for the wave sources) are far too tall. Bump to version 3.4.4.
+
+
+## Prompt 44 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+TODO: For the particle version, Centralize wave sources, boundaries, and starting arrangement into a new section called Scene. Make it where the concept of boundaries and walls is unified, and the shapes used as outer boundaries (like hexagon, pentagram, etc) can also be added as internal walls. Make it where the buttons below are
 
 
