@@ -823,8 +823,8 @@ function sync_save_mode(resetDimensions = false) {
     sync_crop_margin();
     for(const id of ['videoFps','videoFrames','videoStartFrame','videoCycles']) $(id).disabled=!video||saveBusy||loopBusy||(id==='videoCycles'?mode!=='continuous':id==='videoFrames'||id==='videoStartFrame'?mode!=='particles':false);
     $('saveJsonButton').hidden = video || html;
-    $('saveDescription').textContent=html?'Save a self-contained HTML app with both modes, your current settings, and the complete particle state embedded.':video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
-    $('saveViewHint').textContent=html?'Open the saved HTML file in a browser to continue offline with this mode, view, and pattern.':video?'Exports the framing above and preserves the live simulation.':'Exports the framing above at the chosen size; both modes are included for reopening.';
+    $('saveDescription').textContent=html?'Save a self-contained HTML app with both modes, your settings, and the saved step. Particle mode reconstructs the simulation when opened.':video?(mode==='particles'?'Save consecutive cellular frames from the selected starting frame.':'Save complete phase cycles with evenly spaced frames.'):'Save a PNG with both modes and the complete particle state embedded.';
+    $('saveViewHint').textContent=html?'Open the saved HTML file offline. Particle mode fast-forwards to the saved step, then resumes if it was playing.':video?'Exports the framing above and preserves the live simulation.':'Exports the framing above at the chosen size; both modes are included for reopening.';
     $('videoTimingHint').textContent=mode==='particles'?'Starting frame 1 is Step 0. Each output frame advances one cellular step; FPS sets playback speed.':'Phase cycles include equal steps around the full cycle without duplicating the endpoint.';
     $('videoTimingHint').textContent+=' MP4 is preferred, with WebM as a fallback. Keep this tab visible while exporting.';
     $('saveImageButton').textContent = saveBusy ? (video ? 'Exporting…' : 'Saving…') : html ? 'Save HTML' : video ? 'Save video' : 'Save image';
@@ -928,7 +928,7 @@ $('copyShareButton').addEventListener('click', async () => {
     catch { $('shareURL').focus(); $('shareURL').select(); toast('Select and copy the link with ⌘C / Ctrl+C.'); }
 });
 function save_html(filename, includeConfig = true) {
-    const json = includeConfig ? JSON.stringify(export_config()).replace(/</g, '\\u003c') : 'null';
+    const json = includeConfig ? JSON.stringify(export_config(false)).replace(/</g, '\\u003c') : 'null';
     const html = offlineDocument.replace(/(<script id="savedConfig" type="application\/json">)[\s\S]*?(<\/script>)/, (_, start, end) => start + json + end);
     download_blob(new Blob([html], { type: 'text/html' }), filename);
 }

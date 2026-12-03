@@ -331,3 +331,15 @@ Make it where in save video, if "Crop to boundary" is defined, and the user chan
 Make it where, for the share link in particle mode, it makes it where it is playing by default when the link is opened (if it was in play mode when shared).
 
 
+## Prompt 41 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Change the save HTML file logic to fast forward (as is done in share) instead of storing each value, in order to reduce file size. Bump to version 3.4.3.
+
+
+## Prompt 42 (executed on ChatGPT Sol 6.1 on 2026-12-02)
+
+Make the tool tip be immediate when mousing over the Download button, and make the text say "Download full cymatics.art app (a single HTML file)." Also add a little more spacing between the download button and the Particle/Continuous Selector.
+
+
+
+

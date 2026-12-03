@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.4.2 — continuous and particle wave art
+Cymatics.art 3.4.3 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -75,11 +75,11 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.4.2**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.4.3**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
-Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with the current configuration, including both modes and particle state. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
+Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with both modes, the current settings, source playback history, and saved step. It omits particle cell snapshots and fast-forwards to the saved step when particle mode opens, resuming if it was playing. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 
-PNG, JSON, and App (HTML) saved through the Save dialog preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. Share includes both modes without the grid snapshot; the particle simulation replays from the beginning to the saved step. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
+PNG and JSON preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. App (HTML) and Share include both modes without the grid snapshot; particle mode replays from the beginning to the saved step. Older HTML files with embedded cell snapshots remain readable. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
 
 ### Video
 
