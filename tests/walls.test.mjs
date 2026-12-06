@@ -51,7 +51,7 @@ test('interior walls survive unified JSON and PNG and remain particle-only',asyn
 });
 
 test('paths ending on rounded tips reflect once, including overlapping stroke ends',()=>{
-    const cfg=config({gridWidth:40,gridHeight:40,boundary:'Ellipse',walls_list:[{type:'stroke',points:[{x:-3,y:-2},{x:-2,y:-1},{x:-3,y:0}]}]}),d=grid_domain(cfg),path=reflect_wall_path(cell_world(14,16,d),cell_world(13,16,d),d,50);
+    const cfg=config({gridWidth:40,gridHeight:40,boundary:'Ellipse',boundaryWidth:8,boundaryHeight:6,walls_list:[{type:'stroke',points:[{x:-3,y:-2},{x:-2,y:-1},{x:-3,y:0}]}]}),d=grid_domain(cfg),path=reflect_wall_path(cell_world(14,16,d),cell_world(13,16,d),d,50);
     assert.equal(path.exhausted,false);near(path.gain,.5);
 });
 test('loop periods exclude sources buried in interior walls',()=>{

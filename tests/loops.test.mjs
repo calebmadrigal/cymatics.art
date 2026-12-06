@@ -4,7 +4,7 @@ import { default_config } from '../src/js/cellular.js';
 import { source_period, loop_errors, matches_loop, pixel_errors, find_particle_loop } from '../src/js/loops.js';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,`${a} != ${b}`);
 test('source periods include frequency and phase multiplier, multiple clocks, aliases and paused sources',()=>{
-    const cfg={...default_config(),sourcePulsing:false,waves_list:default_config().waves_list.slice(0,2).map(s=>({...s,frequency:2}))};assert.equal(source_period(cfg,300),30);
+    const cfg={...default_config(),sourcePulsing:false,waves_list:[-1,1].map(x=>({...default_config().waves_list[0],x,frequency:2}))};assert.equal(source_period(cfg,300),30);
     cfg.waves_list=cfg.waves_list.map((s,i)=>({...s,frequency:i?1.5:1,phase_multiplier:1}));assert.equal(source_period(cfg,300),120);assert.equal(source_period(cfg,100),null);
     cfg.waves_list=[{...cfg.waves_list[0],frequency:1.5,phase_multiplier:-2,phase_offset:1.2}];assert.equal(source_period(cfg,300),20);
     assert.equal(source_period({...cfg,sourcesPlaying:false},300),0);

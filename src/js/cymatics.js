@@ -28,10 +28,10 @@ export function generate_resonators(cfg) {
 export function default_config() {
     const cfg = {
         app: 'Cymatics.art', version: 1, advanced: false,
-        numResonators: 6, distance: 3, amplitude: 1, frequency: 1,
+        numResonators: 1, distance: 0, amplitude: 1, frequency: 1,
         phase_multiplier: -1, waveform: 'sinc', combineOperator: '+',
-        resonatorRotationDegrees: 0, boundaryRotationDegrees: 90,
-        boundary: 'Hexagon', radius: 9, sides: 7, boundaryWidth: 8, boundaryHeight: 6, maxReflections: 2,
+        resonatorRotationDegrees: 0, boundaryRotationDegrees: 0,
+        boundary: 'Rectangle', radius: 9, sides: 7, boundaryWidth: 20, boundaryHeight: 12.36, maxReflections: 2,
         phaseMode: 'animated', phase: 0, steps: 30, speed: 60,
         fuzzyLevel: 22, minOverride: 0, maxOverride: 1, rotationDegrees: 0,
         backgroundColor: '#0e1116', boundaryBorderColor: '#000000', boundaryBorderWidth: 2,
@@ -39,7 +39,7 @@ export function default_config() {
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 7.5
     };
-    cfg.waves_list = [...generate_resonators(cfg), { x: 0, y: 0, amplitude: 3, frequency: .5, phase_multiplier: -1, phase_offset: 0, waveform: 'sinc' }];
+    cfg.waves_list = generate_resonators(cfg);
     return cfg;
 }
 

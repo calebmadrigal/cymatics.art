@@ -22,6 +22,10 @@ export function open_domain_layout(cfg) {
     if(cfg.boundary!=='None'||!cfg.domain_view)return null;
     const v=cfg.domain_view,a=v.rotationDegrees*Math.PI/180,c=Math.abs(Math.cos(a)),s=Math.abs(Math.sin(a));
     const viewWidth=v.yHeight*(v.aspect*c+s),viewHeight=v.yHeight*(c+v.aspect*s),hex=cfg.cellShape==='hexagon',ratio=hex?Math.sqrt(3)/2:1;
+    if(cfg.updateModel==='direct'){
+        const cellSize=Math.max(viewWidth/cfg.gridWidth,viewHeight/(cfg.gridHeight*ratio)),rowStep=cellSize*ratio;
+        return {width:cfg.gridWidth,height:cfg.gridHeight,cellSize,rowStep,minX:v.xCenter-cfg.gridWidth*cellSize/2,minY:v.yCenter-cfg.gridHeight*rowStep/2,worldWidth:(cfg.gridWidth+(hex?.5:0))*cellSize,worldHeight:hex?(cfg.gridHeight-1)*rowStep+2*cellSize/Math.sqrt(3):cfg.gridHeight*cellSize,openPadding:0};
+    }
     const padding=Math.max(3,Math.min(32,Math.floor(Math.min(cfg.gridWidth,cfg.gridHeight)/6)));
     const cellSize=Math.max(viewWidth/(cfg.gridWidth-2*padding),viewHeight/((cfg.gridHeight-2*padding)*ratio)),rowStep=cellSize*ratio;
     const width=Math.min(cfg.gridWidth,Math.max(16,Math.ceil(viewWidth/cellSize)+2*padding)),height=Math.min(cfg.gridHeight,Math.max(16,Math.ceil(viewHeight/rowStep)+2*padding));

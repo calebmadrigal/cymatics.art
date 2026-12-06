@@ -1,10 +1,12 @@
+import { RULE_KEYS } from './rules.js';
+import { create_rules_editor } from './rules_editor.js';
 import { view_domain } from './domain.js';
 import { editable_slider } from './slider.js';
 // Nanostores + DOM listeners follow Cymatics.art and FuzzyGraph's coding style.
 import { map } from 'nanostores';
 import { version as APP_VERSION } from '../../package.json';
 import { matplotlibColorData, getMatplotlibColormap } from './ga_color.js';
-import { TAU, MAX_SOURCES, MAX_POINTS, CELL_RULES, source_force_at, record_source_toggle, validate_source, validate_point, circle_points, preset_kernel, resize_kernel, preset_hex_kernel, resize_hex_kernel, hex_kernel_cells, kernel_values,
+import { TAU, MAX_SOURCES, MAX_POINTS, source_force_at, record_source_toggle, validate_source, validate_point, circle_points,
     rotated_sources, world_cell, cell_world, cell_index, screen_to_world, boundary_view_bounds, crop_view_config, linked_dimensions } from './cellular.js';
 import { wall_points, wall_capsules, capsule_distance, validate_walls, simplify_stroke, MAX_WALL_ITEMS, MAX_WALL_SEGMENTS } from './walls.js';
 import { find_particle_loop } from './loops.js';
@@ -35,12 +37,19 @@ let editIndex = null, selectedIndex = 0, pointIndex = 0, editPointIndex = null, 
 let sampledRange = { min: 0, max: 1 }, saveCropBounds = null, saveView = null, saveZoomReference = 1, saveCropApplied = false;
 let loopBusy=false,loopController=null,loopSession=null,appliedLoop=null,loopPreviewFrame=null;
 let videoController = null, saveBusy = false, videoSummaryRequest = 0, restoring = false, restoreEpoch = 0;
-const physicalKeys = ['sourcePulsing','pulseOnSteps','pulseOffSteps','walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','boundaryCenterX','boundaryCenterY','boundaryPoints','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
+const physicalKeys = [...RULE_KEYS,'sourcePulsing','pulseOnSteps','pulseOffSteps','walls_list','waves_list','resonatorRotationDegrees','steps','sourceRadius','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','boundaryCenterX','boundaryCenterY','boundaryPoints','reflectionPower','gridWidth','gridHeight','defaultValue','starting_points','cellShape','cellRule','kernelWidth','kernelHeight','kernelRadius','custom_kernel','custom_hex_kernel','coupling','damping'];
 function toast(message) { $('toast').textContent=message; $('toast').hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>{$('toast').hidden=true;},3500); }
 function physical_key(cfg) { return JSON.stringify(physicalKeys.map(name=>cfg[name])); }
 function continuous_key(cfg) { return JSON.stringify(['waves_list','resonatorRotationDegrees','boundary','radius','sides','boundaryRotationDegrees','boundaryWidth','boundaryHeight','maxReflections'].map(key=>cfg[key])); }
 function particle_view(cfg) {
     const bounds=$('mainView').getBoundingClientRect();return view_domain(cfg,Math.max(1,bounds.width)/Math.max(1,bounds.height));
+}
+// Scene cell previews and physical resets must choose the same lattice origin.
+function particle_reset_view(next) {
+    if(next.boundary!=='None')return null;
+    const previous=config.get(),gridKeys=['cellShape','gridWidth','gridHeight','boundary','radius','sides','boundaryWidth','boundaryHeight','boundaryRotationDegrees','boundaryCenterX','boundaryCenterY','boundaryPoints'];
+    const keepGrid=next.updateModel==='direct'&&previous.updateModel==='direct'&&gridKeys.every(key=>JSON.stringify(previous[key])===JSON.stringify(next[key]));
+    return keepGrid?renderer.domain_settings().domain_view:particle_view(next);
 }
 function prepare_session(key, session) {
     let cfg=session.cfg;
@@ -82,7 +91,8 @@ function apply_config(candidate, restore=false) {
     if(mode==='particles') {
         const key=physical_key(next), snapshot=next.snapshot, target=next.step;
         if(renderer && (restore || sceneKey!==key)) {
-            const resetCfg={...next,...(!restore?{source_history:[],domain_history:[],domain_view:next.boundary==='None'?particle_view(next):null}: {})};
+            const gridView=particle_reset_view(next);
+            const resetCfg={...next,...(!restore?{source_history:[],domain_history:[],domain_view:gridView}: {})};
             renderer.reset(resetCfg,restore?snapshot:null);
             restoreEpoch++;restoring=false;sceneKey=key;scene={geometry:renderer.domain.geometry};
             if(!restore){next.source_history=[];Object.assign(next,renderer.domain_settings());}
@@ -129,7 +139,6 @@ function export_config(includeCells=true,view=null) {
 }
 function set_switch(id,value) { $(id).setAttribute('aria-checked',String(value)); }
 for(const name of Object.keys(matplotlibColorData).sort((a,b)=>a.localeCompare(b))) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('colorMap').append(option); }
-for(const name of CELL_RULES) { const option=document.createElement('option'); option.value=name; option.textContent=name; $('cellRule').append(option); }
 
 function update_position_preview(cfg,{preview=$('resonatorCanvas'),caption=$('resonatorCaption'),extent:fixedExtent=null,selectedWall=-1,draftStart=null}={}) {
     const ctx=preview.getContext('2d'),items=mode==='particles'?(cfg.walls_list||[]):[],capsules=mode==='particles'?wall_capsules(items,renderer.domain,world_cell,cell_world):[];
@@ -234,6 +243,8 @@ function sync_ui(cfg) {
     $('pulseSettings').hidden=!particle||!cfg.sourcePulsing;
     const timingParent=particle?$('particleTiming'):$('animatedPhase');
     if($('phaseTiming').parentElement!==timingParent) timingParent.append($('phaseTiming'));
+    const speedParent=particle?$('sceneTiming'):$('phaseTiming');
+    if($('speedField').parentElement!==speedParent) speedParent.prepend($('speedField'));
     $('speed').max=particle?240:120;
     if(!particle) {
         $('fixedPhase').hidden=cfg.phaseMode!=='fixed';$('animatedPhase').hidden=cfg.phaseMode!=='animated';
@@ -263,11 +274,7 @@ function sync_ui(cfg) {
         $('startingPointsList').replaceChildren(...cfg.starting_points.map((p,i)=>{ const option=document.createElement('option'); option.value=i; option.textContent=`${i+1}. (${+p.x.toFixed(2)}, ${+p.y.toFixed(2)}) = ${p.value}`; return option; })); $('startingPointsList').value=pointIndex;
     }
     $('addPointButton').disabled=cfg.starting_points.length>=MAX_POINTS; $('editPointButton').disabled=$('removePointButton').disabled=!cfg.starting_points.length;
-    $('customKernel').hidden=cfg.cellRule!=='Custom';
-    const hex=cfg.cellShape==='hexagon';
-    set_switch('cellShapeToggle',hex);$('squareKernelDimensions').hidden=hex;$('hexKernelDimensions').hidden=!hex;
-    $('kernelSummary').textContent=hex?`${1+3*cfg.kernelRadius*(cfg.kernelRadius+1)} hexagons · ${cfg.kernelRadius} neighbor ring${cfg.kernelRadius===1?'':'s'}`:`${cfg.kernelWidth} × ${cfg.kernelHeight} · ${cfg.kernelWidth*cfg.kernelHeight} cells`;
-    $('ruleHint').textContent=cfg.cellRule==='Custom'?'Custom convolution; signed weights and an unbalanced center can amplify motion.':cfg.cellRule==='Gaussian diffusion'?'First-order diffusion smooths cell values. Other rules evolve displacement and velocity.':cfg.cellRule==='Mexican hat waves'?'Signed inner and outer rings create growing, textured interactions.':'Normalized neighbor coupling produces waves. A radial kernel reduces visible lattice directions.';
+    rulesEditor.updateSummary(cfg);
     if(renderer?.domain) {
         const d=renderer.domain; $('gridHint').textContent=`${d.width} × ${d.height} ${d.cellShape==='hexagon'?'hexagonal':'square'} cells · ${d.active.toLocaleString()} active · ${d.cellSize.toPrecision(3)} graph units / cell`;
         $('boundaryHint').textContent=cfg.reflectionPower>100?'Reflection power above 100% amplifies returning waves.':cfg.boundary==='None'?'Open scene · the simulation follows the view.':cfg.boundary==='Binary Split'?'This file uses legacy Binary Split walls. Choose a shape above to replace them.':'Cells outside the boundary are inactive.';
@@ -300,15 +307,11 @@ function request_render() { if(!frameRequested) { frameRequested=true; requestAn
 function show_error(error) { $('errorBanner').textContent=error.message||String(error); $('errorBanner').hidden=false; }
 for(const input of document.querySelectorAll('[data-config]')) {
     function commit() {
-        input.setCustomValidity(''); if(input.value===''||!input.checkValidity()) return;
-        const key=input.dataset.config, value=(input.tagName==='SELECT'||input.type==='color')?input.value:Number(input.value), cfg=config.get();
-        const patch={ [key]:value };
-        if(key==='kernelWidth'||key==='kernelHeight') patch.custom_kernel=resize_kernel(cfg.custom_kernel,cfg.kernelWidth,cfg.kernelHeight,key==='kernelWidth'?value:cfg.kernelWidth,key==='kernelHeight'?value:cfg.kernelHeight);
-        if(key==='kernelRadius') patch.custom_hex_kernel=resize_hex_kernel(cfg.custom_hex_kernel,cfg.kernelRadius,value);
-        if(key==='cellRule'&&value==='Custom'&&cfg.cellRule!=='Custom') { if(cfg.cellShape==='hexagon') patch.custom_hex_kernel=preset_hex_kernel(cfg.cellRule,cfg.kernelRadius); else patch.custom_kernel=preset_kernel(cfg.cellRule,cfg.kernelWidth,cfg.kernelHeight); }
+        input.setCustomValidity('');if(input.value===''||!input.checkValidity())return;
+        const key=input.dataset.config,value=(input.tagName==='SELECT'||input.type==='color')?input.value:Number(input.value),patch={[key]:value};
         try { update_config(patch); } catch(error) { input.setCustomValidity(error.message); }
     }
-    input.addEventListener('input',commit); input.addEventListener('change',()=>{ commit(); if(!input.checkValidity()||input.value==='') { toast(input.validationMessage||'A value is required.'); input.setCustomValidity(''); input.value=config.get()[input.dataset.config]; } });
+    input.addEventListener('input',commit); input.addEventListener('change',()=>{ commit(); if(!input.checkValidity()||(input.value==='')) { toast(input.validationMessage||'A value is required.'); input.setCustomValidity(''); input.value=config.get()[input.dataset.config]; } });
 }
 for(const button of document.querySelectorAll('[data-slider-value]')) {
     const input=$(button.dataset.sliderValue);editable_slider(input,button,{getValue:()=>config.get()[input.dataset.config],commit:value=>update_config({[input.dataset.config]:value})});
@@ -318,7 +321,6 @@ $('playPauseButton').addEventListener('click',()=>update_config(mode==='particle
 $('advancedModeToggle').addEventListener('click',()=>{advancedMode=!advancedMode;sync_control_visibility();});
 $('modeToggle').addEventListener('click',()=>{try{activate_mode(mode==='continuous'?'particles':'continuous');}catch(error){toast(error.message);}});
 document.querySelectorAll('[name=phaseMode]').forEach(radio=>radio.addEventListener('change',()=>update_config({phaseMode:radio.value})));
-$('cellShapeToggle').addEventListener('click',()=>update_config({cellShape:config.get().cellShape==='hexagon'?'square':'hexagon'}));
 function restart() { restoreEpoch++; restoring=false; if(renderer) { apply_config({...config.get(),step:0,sourceStep:0,source_history:[]},true); request_render(); } }
 $('restartButton').addEventListener('click',restart); $('resetSimulationButton').addEventListener('click',restart);
 
@@ -433,43 +435,7 @@ $('wallsCoordinatesForm').addEventListener('submit',event=>event.preventDefault(
 $('wallsModal').addEventListener('close',()=>{wallsGesture=null;wallsDraft=null;wallsUndo=[];wallsMapping=null;});
 new ResizeObserver(draw_walls_editor).observe($('wallsCanvas'));
 
-let kernelDraft=null;
-$('editKernelButton').addEventListener('click',()=>{
-    const cfg=config.get(),hex=cfg.cellShape==='hexagon';kernelDraft={shape:cfg.cellShape,values:[...kernel_values(cfg)]};
-    $('kernelTitle').textContent=hex?'Custom hexagonal kernel':'Custom square kernel';
-    const contentWidth=hex?(2*cfg.kernelRadius+1)*82-6:cfg.kernelWidth*75-5;
-    $('kernelModal').style.width=`min(${Math.max(540,Math.min(940,contentWidth+56))}px, calc(100vw - 40px))`;
-    $('kernelEditorHint').textContent=hex?`Radius ${cfg.kernelRadius} · ${kernelDraft.values.length} hexagons. Rows follow the hexagonal lattice; the center has coordinates Q 0, R 0.`:`${cfg.kernelWidth} × ${cfg.kernelHeight} cells. Rows run from positive Y at the top to negative Y at the bottom.`;
-    $('kernelError').textContent='';$('kernelGrid').classList.toggle('hexagonal',hex);$('kernelGrid').style.gridTemplateColumns=hex?'':`repeat(${cfg.kernelWidth},70px)`;
-    function input(index,a,b) {
-        const field=document.createElement('input');field.type='number';field.step='any';field.min=-1000;field.max=1000;field.required=true;field.value=kernelDraft.values[index];field.dataset.kernelIndex=index;
-        field.setAttribute('aria-label',hex?`Kernel Q ${a}, R ${b}`:`Kernel X ${a}, Y ${b}`);if(a===0&&b===0)field.classList.add('kernel-center');return field;
-    }
-    const nodes=[];
-    if(hex) {
-        const cells=hex_kernel_cells(cfg.kernelRadius);
-        for(let r=cfg.kernelRadius;r>=-cfg.kernelRadius;r--) {
-            const row=document.createElement('div');row.className='hex-kernel-row';
-            for(const p of cells.filter(p=>p.r===r)) {
-                const cell=document.createElement('div');cell.className='hex-kernel-cell'+(p.q===0&&p.r===0?' kernel-center':'');
-                const inner=document.createElement('label');inner.className='hex-kernel-inner';inner.append(input(p.index,p.q,p.r));cell.append(inner);row.append(cell);
-            }
-            nodes.push(row);
-        }
-    } else for(let y=cfg.kernelHeight-1;y>=0;y--)for(let x=0;x<cfg.kernelWidth;x++)nodes.push(input(y*cfg.kernelWidth+x,x-Math.floor(cfg.kernelWidth/2),y-Math.floor(cfg.kernelHeight/2)));
-    $('kernelGrid').replaceChildren(...nodes);open_dialog('kernelModal');
-    const scroll=$('kernelScroll');scroll.scrollLeft=Math.max(0,(scroll.scrollWidth-scroll.clientWidth)/2);scroll.scrollTop=Math.max(0,(scroll.scrollHeight-scroll.clientHeight)/2);
-});
-$('kernelForm').addEventListener('submit',event=>{
-    event.preventDefault();
-    try {
-        if(!kernelDraft) return;
-        const values=[...kernelDraft.values];
-        for(const field of $('kernelGrid').querySelectorAll('input')) {if(field.value===''||!field.checkValidity())throw new Error('Enter a value from −1000 to 1000 in every cell.');values[Number(field.dataset.kernelIndex)]=Number(field.value);}
-        update_config(kernelDraft.shape==='hexagon'?{custom_hex_kernel:values}:{custom_kernel:values});$('kernelModal').close();
-    }catch(error){$('kernelError').textContent=error.message;}
-});
-$('kernelModal').addEventListener('close',()=>{kernelDraft=null;});
+
 
 // Freehand additions are a modal draft, stored as ordinary sources only on Apply.
 let sourceStrokes=[],sourceGesture=null,sourceDrawMapping=null,sourceDrawExtent=null;
@@ -1067,7 +1033,8 @@ for(const [key,surface] of Object.entries(canvases)) {
         try{activate_mode(key);toast('Graphics restored. The simulation restarted.');}catch(error){show_error(error);}
     });
 }
-const sceneEditor=create_scene_editor({getConfig:()=>config.get(),apply:update_config,isAdvanced:()=>advancedMode,openDialog:open_dialog,onApplied:()=>toast('Scene applied.')});
+const rulesEditor=create_rules_editor({getConfig:()=>config.get(),openDialog:open_dialog,apply:(next,example)=>{if(example)apply_config(next,true);else update_config(next);toast(example?'Example applied.':'Cell rules applied.');}});
+const sceneEditor=create_scene_editor({getConfig:()=>config.get(),getGridConfig:cfg=>({...cfg,domain_view:particle_reset_view(cfg)}),apply:update_config,isAdvanced:()=>advancedMode,openDialog:open_dialog,onApplied:()=>toast('Scene applied.')});
 try {
     const params=new URLSearchParams(location.search),embedded=JSON.parse($('savedConfig').textContent);
     const candidate=params.has('config')?JSON.parse(params.get('config')):embedded;

@@ -8,7 +8,7 @@ const near=(a,b,t=1e-5)=>assert.ok(Math.abs(a-b)<t,`${a} != ${b}`);
 const config=(patch={})=>validate_config({...default_config(),gridWidth:32,gridHeight:32,sourcePulsing:false,resonatorRotationDegrees:0,boundaryRotationDegrees:0,...patch});
 test('defaults preserve separate app identity, sine source schema and zero starting state',()=>{
     const cfg=config(); assert.equal(cfg.app,'Cymatics.art/Particles'); assert.equal(cfg.playing,true); assert.equal(cfg.reflectionPower,100); assert.equal(cfg.defaultValue,0); assert.equal(cfg.cellRule,'Circular ripples');
-    assert.equal(cfg.waves_list.length,7); assert.ok(cfg.waves_list.every(r=>r.waveform==='sine'));
+    assert.equal(cfg.waves_list.length,1); assert.deepEqual(cfg.waves_list[0],{x:0,y:0,amplitude:1,frequency:1,phase_multiplier:-1,phase_offset:0,waveform:'sine'}); assert.equal(cfg.boundary,'Rectangle'); assert.equal(cfg.boundaryWidth,20); assert.equal(cfg.boundaryHeight,12.36); assert.ok(cfg.waves_list.every(r=>r.waveform==='sine'));
     assert.ok(initial_state(cfg).every(v=>v===0)); assert.deepEqual(validate_config(JSON.parse(JSON.stringify(cfg))),cfg);
     assert.throws(()=>validate_config({...cfg,app:'Cymatics.art'}));
 });
@@ -117,7 +117,7 @@ test('source pause/resume history preserves the source clock and deterministic r
 
 test('grid dimensions have no application cap and still require usable integer dimensions',()=>{
     for(const size of [1025,2048,4096,32768]){const cfg=config({gridWidth:size,gridHeight:size});assert.equal(cfg.gridWidth,size);assert.equal(cfg.gridHeight,size);}
-    assert.equal(default_config().boundary,'Hexagon');
+    assert.equal(default_config().boundary,'Rectangle');
     for(const gridWidth of [15,16.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.throws(()=>config({gridWidth}));
     assert.throws(()=>config({gridWidth:Number.MAX_SAFE_INTEGER}));
 });

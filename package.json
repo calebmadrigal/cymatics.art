@@ -24,7 +24,7 @@
     }
   },
   "name": "cymatics-art",
-  "version": "3.5.0",
+  "version": "3.6.0",
   "private": true,
   "description": "Continuous and particle wave art with reflecting boundaries \u2014 a single-file web app",
   "scripts": {

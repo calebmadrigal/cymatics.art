@@ -5,10 +5,10 @@ import { default_document, read_document, serialize_document } from '../src/js/s
 import { source_period } from '../src/js/loops.js';
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-5,`${a} != ${b}`);
 const fixture=(patch={})=>validate_config({...default_config(),playing:false,gridWidth:32,gridHeight:32,boundary:'None',resonatorRotationDegrees:0,sourceRadius:0,coupling:0,damping:0,pulseOnSteps:2,pulseOffSteps:3,waves_list:[{x:0,y:0,amplitude:1,frequency:0,phase_multiplier:1,phase_offset:Math.PI/2,waveform:'sine'}],...patch});
-test('new scenes start in particles with the requested hexagon, grid, and seven-source arrangement',()=>{
+test('new scenes start in particles with a centered source, rectangular walls, and the requested grid',()=>{
  const doc=default_document();assert.equal(doc.mode,'particles');const p=doc.particles;
  assert.equal(p.smoothing,75);assert.equal(p.gridWidth,512);assert.equal(p.gridHeight,512);assert.equal(p.sourcePulsing,true);assert.equal(p.sourcesPlaying,true);assert.equal(p.pulseOnSteps,p.speed);assert.equal(p.pulseOffSteps,2*p.speed);
- for(const cfg of [doc.continuous,p]){assert.equal(cfg.speed,60);assert.equal(cfg.boundary,'Hexagon');assert.equal(cfg.radius,9);assert.equal(cfg.boundaryRotationDegrees,90);assert.equal(cfg.resonatorRotationDegrees,0);assert.equal(cfg.waves_list.length,7);cfg.waves_list.slice(0,6).forEach((r,i)=>{near(r.x,3*Math.cos(i*Math.PI/3));near(r.y,3*Math.sin(i*Math.PI/3));assert.equal(r.frequency,1);assert.equal(r.amplitude,1);});assert.equal(cfg.waves_list[6].x,0);assert.equal(cfg.waves_list[6].y,0);assert.equal(cfg.waves_list[6].amplitude,3);assert.equal(cfg.waves_list[6].frequency,.5);}
+ for(const cfg of [doc.continuous,p]){assert.equal(cfg.speed,60);assert.equal(cfg.boundary,'Rectangle');assert.equal(cfg.boundaryWidth,20);assert.equal(cfg.boundaryHeight,12.36);assert.equal(cfg.boundaryRotationDegrees,0);assert.equal(cfg.resonatorRotationDegrees,0);assert.equal(cfg.waves_list.length,1);const r=cfg.waves_list[0];assert.equal(r.x,0);assert.equal(r.y,0);assert.equal(r.amplitude,1);assert.equal(r.frequency,1);}
  assert.equal(Object.hasOwn(doc.continuous,'sourcePulsing'),false);
 });
 test('pulsing has exact step intervals and never freezes phase or changes the master switch',()=>{
@@ -35,7 +35,7 @@ test('pulse schedules survive saved state and replay with a frozen manual-source
  let replay=initial_state(restored,d);for(let n=0;n<8;n++)replay=step_cpu(replay,n,restored,d);assert.deepEqual(replay,state);
 });
 test('seamless-loop periods include pulsing, including constant forces and empty/disabled sources',()=>{
- const cfg=default_config();assert.equal(source_period(cfg,400),360);assert.equal(source_period(cfg,300),null);assert.equal(source_period({...cfg,sourcePulsing:false},400),120);
+ const cfg=default_config();assert.equal(source_period(cfg,400),180);assert.equal(source_period(cfg,100),null);assert.equal(source_period({...cfg,sourcePulsing:false},400),60);
  const constant=fixture();assert.equal(source_period(constant,20),5);assert.equal(source_period({...constant,sourcePulsing:false},20),0);assert.equal(source_period({...cfg,sourcesPlaying:false},400),0);assert.equal(source_period({...cfg,waves_list:[]},400),0);
  assert.equal(source_period({...constant,pulseOnSteps:1e9,pulseOffSteps:1e9},20),null);
 });

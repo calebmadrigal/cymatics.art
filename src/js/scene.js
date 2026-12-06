@@ -12,14 +12,14 @@ export function scene_walls(cfg) {
     return [...outer,...structuredClone(cfg.walls_list)];
 }
 export function apply_scene_walls(cfg,walls) {
-    if(walls.filter(w=>w.outer).length>1)throw new Error('Choose one outer enclosure; other shapes are internal walls.');
+    if(walls.filter(w=>w.outer).length>1)throw new Error('Only one wall can limit the simulation.');
     const patch={boundary:'None',boundaryPoints:[],boundaryCenterX:0,boundaryCenterY:0,walls_list:validate_walls(walls.filter(w=>!w.outer))},outer=walls.find(w=>w.outer);
     if(!outer)return {...cfg,...patch};
     if(outer.type==='legacy')return {...cfg,walls_list:patch.walls_list};
     if(outer.type==='shape'){
         const w=validate_shape(outer);Object.assign(patch,{boundary:w.shape,radius:w.radius,sides:w.sides,boundaryWidth:w.width,boundaryHeight:w.height,boundaryRotationDegrees:w.rotation,boundaryCenterX:w.x,boundaryCenterY:w.y});
     }else if(outer.type==='stroke')Object.assign(patch,{boundary:'Freehand',boundaryPoints:validate_outline(outer.points),boundaryRotationDegrees:0});
-    else throw new Error('Only a closed shape or freehand outline can be an outer enclosure.');
+    else throw new Error('Only a closed shape or freehand outline can limit the simulation.');
     return {...cfg,...patch};
 }
 export function arrangement_points(tool,fields,path,limit) {
@@ -35,7 +35,7 @@ export function append_scene_points(cfg,category,tool,fields,path) {
     const points=arrangement_points(tool,fields,path,limit),batch=points.map(p=>source?validate_source({...fields,...rotate_point(p,-cfg.resonatorRotationDegrees)}):validate_point({...p,value:fields.value}));
     return {...cfg,[source?'waves_list':'starting_points']:[...list,...batch]};
 }
-export function describe_wall(w) {return `${w.outer?'Outer':'Internal'} · ${w.type==='shape'||w.type==='legacy'?w.shape:w.type==='stroke'?'Freehand':w.type==='line'?'Line':'Point'}`;}
+export function describe_wall(w) {return `${w.type==='shape'||w.type==='legacy'?w.shape:w.type==='stroke'?'Freehand':w.type==='line'?'Line':'Point'}${w.outer?' · Limits simulation':''}`;}
 export function scene_wall_path(w,cfg) {
     if(w.type==='legacy')return [];
     const points=wall_points(w);

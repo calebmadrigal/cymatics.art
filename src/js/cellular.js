@@ -1,3 +1,4 @@
+import { RULE_DEFAULTS, validate_rules, direct_value } from './rules.js';
 import { validate_domain_view, validate_domain_history, open_domain_layout } from './domain.js';
 import { validate_outline } from './shapes.js';
 // Continuous-valued cellular waves on square or hexagonal lattices. The browser runs the
@@ -13,12 +14,13 @@ export const CELL_RULES = ['Circular ripples', 'Soft Gaussian waves', 'Cardinal 
 
 export function default_config() {
     const cfg = {
+        ...structuredClone(RULE_DEFAULTS),
         app: 'Cymatics.art/Particles', version: 1, playing: true, advanced: false,
-        numResonators: 6, distance: 3, amplitude: 1, frequency: 1, phase_multiplier: -1,
+        numResonators: 1, distance: 0, amplitude: 1, frequency: 1, phase_multiplier: -1,
         sourcesPlaying: true, sourcePulsing: true, pulseOnSteps: 60, pulseOffSteps: 120, source_history: [], sourceStep: 0,
         waves_list: [],
         resonatorRotationDegrees: 0, speed: 60, steps: 60, sourceRadius: 1.5,
-        boundary: 'Hexagon', radius: 9, sides: 7, boundaryWidth: 8, boundaryHeight: 6, boundaryRotationDegrees: 90,
+        boundary: 'Rectangle', radius: 9, sides: 7, boundaryWidth: 20, boundaryHeight: 12.36, boundaryRotationDegrees: 0,
         boundaryCenterX: 0, boundaryCenterY: 0, boundaryPoints: [],
         walls_list: [], reflectionPower: 100, gridWidth: 512, gridHeight: 512,
         defaultValue: 0, starting_points: [], domain_view: null, domain_history: [],
@@ -30,7 +32,7 @@ export function default_config() {
         colorStart: 0, colorCycles: 1, hueShiftDegrees: 0, saturationPercent: 0, luminosityPercent: 0,
         xCenter: 0, yCenter: 0, yHeight: 18, step: 0
     };
-    cfg.waves_list = [...generate_sources(cfg), { x: 0, y: 0, amplitude: 3, frequency: .5, phase_multiplier: -1, phase_offset: 0, waveform: 'sine' }];
+    cfg.waves_list = generate_sources(cfg);
     return cfg;
 }
 
@@ -58,6 +60,9 @@ export function validate_config(input) {
     if (!input || input.app !== 'Cymatics.art/Particles' || input.version !== 1) throw new Error('Please open a Cymatics.art/Particles configuration. The wave-equation app uses a different simulation.');
     const cfg = default_config();
     for (const key of Object.keys(cfg)) if (Object.hasOwn(input, key)) cfg[key] = input[key];
+    if(cfg.updateModel==='direct'&&!Object.hasOwn(input,'kernelScaling'))cfg.kernelScaling='raw';
+    if(cfg.updateModel==='direct'&&!Object.hasOwn(input,'boundaryResponse'))cfg.boundaryResponse='fixed';
+    validate_rules(cfg);
     // Earlier particle configurations only had the individual-source list.
     if (!Object.hasOwn(input, 'advanced') && Object.hasOwn(input, 'waves_list')) cfg.advanced = true;
     // Existing files predate pulsing: keep their original uninterrupted source drive.
@@ -111,7 +116,8 @@ export function validate_config(input) {
     cfg.custom_kernel = cfg.custom_kernel.map(v => finite(v, 'Kernel value', -1000, 1000));
     if (!Array.isArray(cfg.custom_hex_kernel) || cfg.custom_hex_kernel.length !== 1+3*cfg.kernelRadius*(cfg.kernelRadius+1)) throw new Error('The hexagonal kernel must have exactly 1 + 3 × radius × (radius + 1) values.');
     cfg.custom_hex_kernel = cfg.custom_hex_kernel.map(v => finite(v, 'Hexagonal kernel value', -1000, 1000));
-    cfg.domain_view=validate_domain_view(cfg.domain_view);cfg.domain_history=validate_domain_history(cfg.domain_history,cfg.domain_view);
+    if(cfg.kernelScaling==='unit-sum'&&Math.abs(kernel_values(cfg).reduce((sum,v)=>sum+v,0))<1e-12)throw new Error('Unit-sum scaling needs a kernel with a nonzero sum.');
+    cfg.domain_view=validate_domain_view(cfg.domain_view);cfg.domain_history=cfg.updateModel==='direct'?[]:validate_domain_history(cfg.domain_history,cfg.domain_view);
     if (input.snapshot !== undefined) {
         const s = input.snapshot,layout=open_domain_layout(cfg),width=layout?.width??cfg.gridWidth,height=layout?.height??cfg.gridHeight;
         if (!s || s.width !== width || s.height !== height || typeof s.data !== 'string' || s.data.length !== Math.ceil(width * height * 8 / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(s.data)) throw new Error('Invalid simulation snapshot.');
@@ -235,7 +241,7 @@ export function kernel_weights(cfg) {
         hex_kernel_cells(cfg.kernelRadius).forEach((p,i)=>{dense[(p.r+cfg.kernelRadius)*dimensions.width+p.q+cfg.kernelRadius]=values[i];});values=dense;
     }
     // Balanced preset centers leave a uniform field unchanged in either lattice.
-    const sum=values.reduce((s,v,i)=>s+(i===center?0:Math.abs(v)),0);
+    const sum=cfg.kernelScaling==='raw'?1:cfg.kernelScaling==='unit-sum'?values.reduce((s,v)=>s+v,0):values.reduce((s,v,i)=>s+(i===center?0:Math.abs(v)),0);
     return new Float32Array(values.map(v=>v/(sum||1)));
 }
 
@@ -244,7 +250,7 @@ export function circle_points(count, radius, value, x = 0, y = 0) {
     return Array.from({ length: count }, (_, i) => validate_point({ x: x + radius*Math.cos(TAU*i/count), y: y + radius*Math.sin(TAU*i/count), value }));
 }
 
-export function grid_domain(cfg) {
+export function grid_layout(cfg) {
     const geometry = boundary_geometry(cfg);
     const walls = geometry.kind === 1 ? geometry.edges.map(([a,b]) => {
         const dx = b.x-a.x, dy = b.y-a.y, length = Math.hypot(dx,dy), nx = dy/length, ny = -dx/length;
@@ -258,7 +264,12 @@ export function grid_domain(cfg) {
     const minX=hex?-(midColumn+.5+.5*(midRow&1))*cellSize:-cfg.gridWidth*cellSize/2;
     const minY=hex?-(midRow+.5)*rowStep:-cfg.gridHeight*cellSize/2;
     const layout=open_domain_layout(cfg)||{width:cfg.gridWidth,height:cfg.gridHeight,cellSize,rowStep,minX,minY,worldWidth:(cfg.gridWidth+(hex?.5:0))*cellSize,worldHeight:hex?(cfg.gridHeight-1)*rowStep+2*cellSize/Math.sqrt(3):cfg.gridHeight*cellSize,openPadding:0};
-    const domain = {...layout,cellShape:cfg.cellShape||'square',geometry,walls,mask:new Uint8Array(layout.width*layout.height),info:new Float32Array(layout.width*layout.height*4),active:0};
+    return {...layout,cellShape:cfg.cellShape||'square',geometry,walls};
+}
+
+export function grid_domain(cfg) {
+    const layout=grid_layout(cfg),{geometry,walls}=layout,ratio=cfg.cellShape==='hexagon'?HEX_ROW_RATIO:1,hex=cfg.cellShape==='hexagon';
+    const domain={...layout,mask:new Uint8Array(layout.width*layout.height),info:new Float32Array(layout.width*layout.height*4),active:0};
     domain.interior=build_wall_domain(cfg.walls_list,domain,world_cell,cell_world,cfg);
     for (let y=0; y<domain.height; y++) for (let x=0; x<domain.width; x++) {
         const px = domain.minX+(x+.5+(hex?.5*(y&1):0))*domain.cellSize, py = domain.minY+(y+.5)*domain.rowStep, index = y*domain.width+x;
@@ -304,6 +315,12 @@ export function initial_state(cfg,d=grid_domain(cfg)) {
 }
 
 export function reflected_sample(state,x,y,self,d,cfg,origin=null,speed=null) {
+    if(cfg.boundaryResponse&&cfg.boundaryResponse!=='reflect'){
+        const index=cell_index(x,y,d);
+        if(index<0||!d.mask[index])return cfg.fixedOutsideValue;
+        if(origin&&(d.interior||d.geometry.concave)&&first_wall_hit(origin,cell_world(x,y,d),d))return cfg.fixedOutsideValue;
+        return state[index*4];
+    }
     if(d.interior && origin && (d.geometry.concave||wall_clearance(origin,d)<=Math.hypot(cell_world(x,y,d).x-origin.x,cell_world(x,y,d).y-origin.y)+d.cellSize*.01)) {
         const path=reflect_wall_path(origin,cell_world(x,y,d),d,cfg.reflectionPower),cell=world_cell(path.point,d,1e-4),index=cell_index(cell.x,cell.y,d);
         if(path.exhausted)return self*path.gain;if(index<0)return 0;return (d.mask[index]?state[index*4]:self)*path.gain;
@@ -351,11 +368,13 @@ export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
     for(let y=0;y<d.height;y++) for(let x=0;x<d.width;x++) {
         const i=y*d.width+x, offset=i*4;
         if (!d.mask[i]) continue;
-        const self=state[offset], position=cell_world(x,y,d), origin=d.geometry.concave||d.interior?position:null; let lap=0, force=0;
+        const self=state[offset], position=cell_world(x,y,d), origin=d.geometry.concave||d.interior?position:null; let lap=0, force=0, activeCount=0;
         for(let ky=0;ky<dimensions.height;ky++) for(let kx=0;kx<dimensions.width;kx++) {
             const weight=weights[ky*dimensions.width+kx]; if (!weight) continue;
             const target=kernel_neighbor(x,y,kx-Math.floor(dimensions.width/2),ky-Math.floor(dimensions.height/2),d);
-            lap += weight*reflected_sample(state,target.x,target.y,self,d,cfg,origin,speed);
+            const sample=reflected_sample(state,target.x,target.y,self,d,cfg,origin,speed);
+            lap+=weight*sample;
+            if((kx!==Math.floor(dimensions.width/2)||ky!==Math.floor(dimensions.height/2))&&sample>cfg.activeThreshold)activeCount++;
         }
         for(const r of sources) {
             const center=world_cell(r,d), sourceIndex=cell_index(center.x,center.y,d);
@@ -364,7 +383,11 @@ export function step_cpu(state, step, cfg, d=grid_domain(cfg)) {
             if(cfg.sourceRadius===0) { if(x===r.cell.x && y===r.cell.y) force+=r.drive; }
             else if(d2<=9*cfg.sourceRadius*cfg.sourceRadius && (!d.interior||!first_wall_hit(position,r,d))) force+=r.drive*Math.exp(-d2/(2*cfg.sourceRadius*cfg.sourceRadius));
         }
-        const edgeLoss=d.openPadding?Math.max(1-Math.exp(-.1*Math.max(0,1-d.info[offset+2]/d.openPadding)**3),.45*(1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2):.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2, (1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2);
+        if(cfg.updateModel==='direct'){
+            const loss=cfg.boundaryResponse==='absorb'?.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2,Math.max(0,1-d.info[offset+1]/6)**2):0;
+            next[offset]=direct_value(lap,self,activeCount,force,cfg,1-loss);next[offset+1]=0;continue;
+        }
+        const edgeLoss=cfg.boundaryResponse==='fixed'?0:cfg.boundaryResponse==='absorb'?.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2,Math.max(0,1-d.info[offset+1]/6)**2):d.openPadding?Math.max(1-Math.exp(-.1*Math.max(0,1-d.info[offset+2]/d.openPadding)**3),.45*(1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2):.45*Math.max(Math.max(0,1-d.info[offset+2]/6)**2, (1-Math.min(1,cfg.reflectionPower/100))*Math.max(0,1-d.info[offset+1]/6)**2);
         const velocity=cfg.cellRule==='Gaussian diffusion' ? 0 : Math.max(-STATE_LIMIT,Math.min(STATE_LIMIT, (state[offset+1]+.8*(cfg.coupling*lap+.12*force))*(1-cfg.damping)*(1-edgeLoss)));
         const value=cfg.cellRule==='Gaussian diffusion' ? (self+.4*cfg.coupling*lap+.08*force)*(1-edgeLoss) : self+.8*velocity;
         next[offset]=Math.max(-STATE_LIMIT,Math.min(STATE_LIMIT,value)); next[offset+1]=velocity;

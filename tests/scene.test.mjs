@@ -30,7 +30,7 @@ test('outer role, translated shapes, internal shapes and legacy files round trip
     const old={...cfg,boundary:'Binary Split'};assert.deepEqual(apply_scene_walls(old,scene_walls(old)),old);
     assert.equal(apply_scene_walls(cfg,[]).boundary,'None');
     assert.throws(()=>apply_scene_walls(cfg,[{type:'point',x:0,y:0,outer:true}]),/closed/);
-    assert.throws(()=>apply_scene_walls(cfg,[{...shape('Square'),outer:true},{...shape('Circle'),outer:true}]),/one outer/);
+    assert.throws(()=>apply_scene_walls(cfg,[{...shape('Square'),outer:true},{...shape('Circle'),outer:true}]),/one wall/);
 });
 test('freehand enclosures validate simple polygons, orient them and round trip rotation',()=>{
     const outline=[{x:-2,y:-2},{x:-2,y:2},{x:2,y:2},{x:2,y:-2}];

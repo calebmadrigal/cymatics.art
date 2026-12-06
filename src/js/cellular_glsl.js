@@ -1,3 +1,4 @@
+import { CELL_RESPONSES, VALUE_HANDLINGS, BOUNDARY_RESPONSES } from './rules.js';
 import { same_domain_view } from './domain.js';
 // GPU cellular automaton: ping-pong floating-point displacement/velocity textures.
 import { INTERIOR_WALLS, SAMPLE_INTERIOR } from './walls_glsl.js';
@@ -83,6 +84,22 @@ uniform float uWaveSpeed;
 uniform float uCoupling;
 uniform float uDamping;
 uniform bool uDiffusion;
+uniform bool uDirect;
+uniform bool uAccumulate;
+uniform float uStepSize;
+uniform int uResponse;
+uniform float uThreshold;
+uniform vec2 uResponseRange;
+uniform vec2 uOnOff;
+uniform float uActiveThreshold;
+uniform uvec4 uBirthMasks[2];
+uniform uvec4 uSurvivalMasks[2];
+uniform int uValueHandling;
+uniform vec2 uValueRange;
+uniform ivec2 uResetFlags;
+uniform float uResetValue;
+uniform int uBoundaryResponse;
+uniform float uOutsideValue;
 out vec4 result;
 ${SAMPLE_INTERIOR}
 float sample_star(ivec2 p,float self) {
@@ -109,6 +126,11 @@ float sample_star(ivec2 p,float self) {
 }
 float sample_cell(ivec2 p,float self) {
     ivec2 origin=ivec2(gl_FragCoord.xy);
+    if(uBoundaryResponse!=0){
+        if(active_cell(p)<.5)return uOutsideValue;
+        if((uInteriorCount>0||uConcave)&&texelFetch(uDomain,origin,0).g<=length(world(p)-world(origin))/uCell+.01&&first_wall_hit(world(origin),world(p),origin).t<=1.)return uOutsideValue;
+        return texelFetch(uState,p,0).r;
+    }
     // A segment shorter than the nearest wall clearance cannot hit any wall.
     // Avoid scanning a detailed heart/freehand outline for interior stencil taps.
     if(uConcave&&texelFetch(uDomain,origin,0).g>length(world(p)-world(origin))/uCell+.001&&active_cell(p)>.5)return texelFetch(uState,p,0).r;
@@ -136,16 +158,34 @@ float sample_cell(ivec2 p,float self) {
     return (active_cell(mapped)>.5?texelFetch(uState,mapped,0).r:self)*gain;
 }
 float bounded(float value) { return isnan(value)?0.:clamp(value,-10000.,10000.); }
+bool allowed_count(int count,bool alive){
+    uvec4 mask=alive?uSurvivalMasks[count/128]:uBirthMasks[count/128];
+    return (mask[(count%128)/32]&(1u<<uint(count%32)))!=0u;
+}
+float direct_response(float sum,float current,int count){
+    if(uResponse==0)return sum;
+    bool on=uResponse==1?sum>=uThreshold:uResponse==2?(sum>=uResponseRange.x&&sum<=uResponseRange.y):allowed_count(count,current>uActiveThreshold);
+    return on?uOnOff.x:uOnOff.y;
+}
+float handle_value(float value){
+    if(uValueHandling==1)value=clamp(value,uValueRange.x,uValueRange.y);
+    else if(uValueHandling==2){float range=uValueRange.y-uValueRange.x;value=mod(mod(value-uValueRange.x,range)+range,range)+uValueRange.x;}
+    else if(uValueHandling==3&&((uResetFlags.x==1&&value<uValueRange.x)||(uResetFlags.y==1&&value>uValueRange.y)))value=uResetValue;
+    return bounded(value);
+}
 void main() {
     ivec2 p=ivec2(gl_FragCoord.xy); vec4 info=texelFetch(uDomain,p,0);
     if(info.r<.5) { result=vec4(0.); return; }
-    vec2 current=texelFetch(uState,p,0).rg; float lap=0.;
+    vec2 current=texelFetch(uState,p,0).rg; float lap=0.;int activeCount=0;
     for(int y=0;y<15;y++) {
         if(y>=uKernelSize.y) break;
         for(int x=0;x<15;x++) {
             if(x>=uKernelSize.x) break;
             float w=texelFetch(uKernel,ivec2(x,y),0).r;
-            if(w!=0.) lap+=w*sample_cell(kernel_neighbor(p,ivec2(x,y)-uKernelSize/2),current.r);
+            if(w!=0.){
+                float sampleValue=sample_cell(kernel_neighbor(p,ivec2(x,y)-uKernelSize/2),current.r);lap+=w*sampleValue;
+                if(uDirect&&uResponse==3&&any(notEqual(ivec2(x,y),uKernelSize/2))&&sampleValue>uActiveThreshold)activeCount++;
+            }
         }
     }
     float force=0.;
@@ -155,7 +195,13 @@ void main() {
         if(uSourceRadius==0.) { if(all(equal(p,cell_at(uSources[i].xy)))) force+=uSources[i].z; }
         else { float d2=dot(delta,delta); if(d2<=9.*uSourceRadius*uSourceRadius&&(uInteriorCount==0||first_wall_hit(world(p),uSources[i].xy,p).t>1.)) force+=uSources[i].z*exp(-d2/(2.*uSourceRadius*uSourceRadius)); }
     }
-    float loss=uOpenPadding>0.?max(1.-exp(-.1*pow(max(0.,1.-info.b/uOpenPadding),3.)),.45*(1.-min(1.,uGain))*pow(max(0.,1.-info.g/6.),2.)):.45*max(pow(max(0.,1.-info.b/6.),2.),(1.-min(1.,uGain))*pow(max(0.,1.-info.g/6.),2.));
+    float absorbLoss=.45*max(pow(max(0.,1.-info.b/6.),2.),pow(max(0.,1.-info.g/6.),2.));
+    if(uDirect){
+        float response=direct_response(lap,current.r,activeCount),value=(uAccumulate?current.r+uStepSize*response:response)+force;
+        if(uBoundaryResponse==1)value*=1.-absorbLoss;
+        result=vec4(handle_value(value),0.,0.,0.);return;
+    }
+    float loss=uBoundaryResponse==2?0.:uBoundaryResponse==1?absorbLoss:uOpenPadding>0.?max(1.-exp(-.1*pow(max(0.,1.-info.b/uOpenPadding),3.)),.45*(1.-min(1.,uGain))*pow(max(0.,1.-info.g/6.),2.)):.45*max(pow(max(0.,1.-info.b/6.),2.),(1.-min(1.,uGain))*pow(max(0.,1.-info.g/6.),2.));
     float velocity=uDiffusion?0.:bounded((current.g+.8*(uCoupling*lap+.12*force))*(1.-uDamping)*(1.-loss));
     float value=uDiffusion?(current.r+.4*uCoupling*lap+.08*force)*(1.-loss):current.r+.8*velocity;
     result=vec4(bounded(value),velocity,0.,0.);
@@ -243,8 +289,8 @@ function program(gl,fragment) {
     });
     const p=gl.createProgram(); shaders.forEach(s=>gl.attachShader(p,s)); gl.linkProgram(p); shaders.forEach(s=>gl.deleteShader(s));
     if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const names=['State','Domain','Size','Origin','Cell','RowStep','Hex','WallCount','Concave','BoundaryEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Border','BorderWidth','Transparent','Interior','InteriorWidth','InteriorTiles','InteriorCount','InteriorReach','OpenPadding','WaveSpeed','NewOrigin','NewCell','NewRowStep','NewDomain'];
-    const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Sources','BoundaryEdges'].includes(name)?'[0]':''));
+    const names=['State','Domain','Size','Origin','Cell','RowStep','Hex','WallCount','Concave','BoundaryEdges','Kernel','KernelSize','Sources','SourceCount','SourceRadius','Gain','Coupling','Damping','Diffusion','Colormap','Resolution','Center','Height','Rotation','Smoothing','Range','Background','Border','BorderWidth','Transparent','Interior','InteriorWidth','InteriorTiles','InteriorCount','InteriorReach','OpenPadding','WaveSpeed','NewOrigin','NewCell','NewRowStep','NewDomain','Direct','Accumulate','StepSize','Response','Threshold','ResponseRange','OnOff','ActiveThreshold','BirthMasks','SurvivalMasks','ValueHandling','ValueRange','ResetFlags','ResetValue','BoundaryResponse','OutsideValue'];
+    const uniforms={}; for(const name of names) uniforms[name]=gl.getUniformLocation(p,'u'+name+(['Sources','BoundaryEdges','BirthMasks','SurvivalMasks'].includes(name)?'[0]':''));
     return { id:p,uniforms };
 }
 
@@ -300,7 +346,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
         configure(next) { cfg=next; },
         domain_settings(target=step){const history=domainHistory.filter(event=>event.step<=target);return {domain_view:history.length?history.at(-1).view:domainView,domain_history:history};},
         reframe(view,record=true){
-            if(cfg.boundary!=='None'||same_domain_view(domainView,view))return false;
+            if(cfg.updateModel==='direct'||cfg.boundary!=='None'||same_domain_view(domainView,view))return false;
             let history=domainHistory;
             if(record){
                 history=history.filter(event=>event.step<=step);
@@ -365,6 +411,11 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
                 if(!u){
                     u=common(stepProgram);const dimensions=kernel_dimensions(cfg);bind(2,kernelTexture);gl.uniform1i(u.Kernel,2);gl.uniform2i(u.KernelSize,dimensions.width,dimensions.height);
                     gl.uniform1f(u.SourceRadius,cfg.sourceRadius);gl.uniform1f(u.Gain,Math.min(cfg.reflectionPower/100,10000));gl.uniform1f(u.Coupling,cfg.coupling);gl.uniform1f(u.Damping,cfg.damping);gl.uniform1i(u.Diffusion,cfg.cellRule==='Gaussian diffusion');gl.uniform1f(u.OpenPadding,domain.openPadding);gl.uniform1f(u.WaveSpeed,wave_speed(cfg));
+                    gl.uniform1i(u.Direct,cfg.updateModel==='direct');gl.uniform1i(u.Accumulate,cfg.directOperation==='accumulate');gl.uniform1f(u.StepSize,cfg.cellularStepSize??1);
+                    gl.uniform1i(u.Response,Math.max(0,CELL_RESPONSES.indexOf(cfg.cellResponse)));gl.uniform1f(u.Threshold,cfg.responseThreshold??.5);gl.uniform2f(u.ResponseRange,cfg.responseLower??.5,cfg.responseUpper??1.5);gl.uniform2f(u.OnOff,cfg.onValue??1,cfg.offValue??0);gl.uniform1f(u.ActiveThreshold,cfg.activeThreshold??.5);
+                    const masks=counts=>{const bits=new Uint32Array(8);for(const n of counts||[])bits[n>>>5]|=1<<(n%32);return bits;};gl.uniform4uiv(u.BirthMasks,masks(cfg.birthCounts));gl.uniform4uiv(u.SurvivalMasks,masks(cfg.survivalCounts));
+                    gl.uniform1i(u.ValueHandling,Math.max(0,VALUE_HANDLINGS.indexOf(cfg.valueHandling)));gl.uniform2f(u.ValueRange,cfg.valueMin??0,cfg.valueMax??1);gl.uniform2i(u.ResetFlags,!!cfg.resetBelow,!!cfg.resetAbove);gl.uniform1f(u.ResetValue,cfg.resetValue??0);
+                    gl.uniform1i(u.BoundaryResponse,Math.max(0,BOUNDARY_RESPONSES.indexOf(cfg.boundaryResponse)));gl.uniform1f(u.OutsideValue,cfg.fixedOutsideValue??0);
                     sources=rotated_sources(cfg).filter(r=>{const c=world_cell(r,domain),i=cell_index(c.x,c.y,domain);return i>=0&&domain.mask[i]&&(!domain.interior||wall_clearance(r,domain)>0);});gl.viewport(0,0,domain.width,domain.height);
                 }
                 const playing=source_playing_at(cfg,step),active=playing&&source_pulse_at(cfg,step);

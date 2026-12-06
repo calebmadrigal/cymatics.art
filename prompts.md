@@ -373,3 +373,9 @@ Change the background color field so that the box showing the color is on the sa
 
 Move the Cell Rules below the View Controls section (in Advanced particle mode). And hide phase steps in basic mode.
 
+
+## Prompt 48 (executed on ChatGPT Sol 6.1 on 2026-12-03)
+
+Analyze /Users/caleb/Repos/caleb-code-art/hex_kernel/hex_func27l.py, and figure out if this kernel's behavior can be implemented using current cymatics.art logic (setting a custom kernel and initial arrangement). If not, propose new feature(s) which would allow it.
+
+
