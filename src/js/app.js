@@ -1,3 +1,4 @@
+import { enable_pwa } from './pwa.js';
 import { RULE_KEYS } from './rules.js';
 import { create_rules_editor } from './rules_editor.js';
 import { view_domain } from './domain.js';
@@ -21,7 +22,10 @@ import { add_png_config, read_png_config } from './png.js';
 import { supported_video_formats, video_export_formats, video_plan, video_phase, even_video_dimensions, video_filename, record_video } from './video.js';
 const $ = id => document.getElementById(id);
 $('appVersion').textContent = APP_VERSION;
-const offlineDocument = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+const offlineApp = document.documentElement.cloneNode(true);
+offlineApp.querySelectorAll('link[data-pwa-href]').forEach(link => link.remove());
+const offlineDocument = '<!DOCTYPE html>\n' + offlineApp.outerHTML;
+enable_pwa();
 const config = map(continuous_defaults());
 const canvases = { continuous: $('mainCanvas'), particles: $('particleCanvas') };
 let mode = 'continuous', canvas = canvases.continuous;

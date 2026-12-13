@@ -379,3 +379,48 @@ Move the Cell Rules below the View Controls section (in Advanced particle mode).
 Analyze /Users/caleb/Repos/caleb-code-art/hex_kernel/hex_func27l.py, and figure out if this kernel's behavior can be implemented using current cymatics.art logic (setting a custom kernel and initial arrangement). If not, propose new feature(s) which would allow it.
 
 
+## Prompt 49 (executed on ChatGPT Sol 6.1 on 2026-12-04)
+
+I would rather have more flexible rules which could allow for other interesting cellular automata (rather than just focusing on getting this kernel implemented) - but I still want a design that can implement this kernel.. I think having the Update model: Wave / Direct cellular feature, for example, makes sense. Maybe also the reset above threshold (though I suspect that visually, that might already be workable with max override). Propose a new set of changes with these goals in mind.
+
+
+## Prompt 50 (executed on ChatGPT Sol 6.1 on 2026-12-04)
+
+Implement the proposed cellular rule system with Wave/Direct modes, configurable responses and value handling, and fixed-value boundaries. Keep Direct mode’s grid fixed, and add presets for Game of Life and hex_func27l.py. Add these changes to the Cell Rules section (so they should only be visible in Advanced mode).
+
+
+## Prompt 51 (executed on ChatGPT Sol 6.1 on 2026-12-06)
+
+In the scene editor in particle mode, add a toggle to view cells. If enabled, it shows the cells (square or hexagon), and if view cells is enabled, clicks do starting values centered on those cells rather than exact x,y coordinates.
+
+
+## Prompt 52 (executed on ChatGPT Sol 6.1 on 2026-12-06)
+
+I want to simplify the UI while keeping all the current functionality. I want to probably put most of the Cell Rules section into a modal. I also want to make the Scene editor functionality clearer - it can be confusing to have the Wave Sources, Boundaries/Walls, and Starting Arrangement. I also think we can probably remove the boundaries word and call it Walls. Also, can the outer boundary concept be removed? A few ideas to consider for simplifying - make it where there are buttons below the Scene in the side bar that say Wave Sources, Walls, and Starting Values (for what is currently called Starting Arrangement). I think it makes sense to allow users to switch between what is being edited in the modal, but I think a different control (like tabs or something else) would be clearer. Propose change but do not implement anything yet.
+
+Make those changes.
+
+
+## Prompt 53 (executed on ChatGPT Sol 6.1 on 2026-12-06)
+
+Make the Wave Sources, Walls, and Starting Values buttons more clearly buttons - right now they just look like words. Also change the default settings to make the default have 1 Wave Source at the origin (amplitude 1, frequency 1), and make the walls be a rectangle 20 wide and 12.36 tall. Bump to version 3.6.0
+
+
+## Prompt 54 (executed on ChatGPT Sol 6.1 on 2026-12-06)
+
+Remove the Select tool from the Scene editor for Wave Sources, Walls, and Starting Values. Move the Pan button closer to the + and - buttons. For the wave sources tab, make point the far-left and default selected option. For Walls, make Shape the far left and default selected. For Starting Values, make point be the default and far-left option.
+
+
+## Prompt 55 (executed on ChatGPT Sol 6.1 on 2026-12-06)
+
+Move the speed slider to Scene section (below Wave Sources, Walls, and Starting Values buttons).
+
+
+## Prompt 56 (executed on ChatGPT Sol 6.2 on 2026-12-13)
+
+Add necessary additions to make Cymatics.art a Progressive Web App. Bump to version 3.7.0.
+
+
+
+
+

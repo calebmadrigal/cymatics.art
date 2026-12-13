@@ -15,4 +15,13 @@ for (const target of [path.join(dist, 'favicon.png'), path.join(dist, 'images', 
 }
 fs.copyFileSync(path.join(dist, 'index.html'), path.join(dist, 'Cymatics.art.html'));
 fs.copyFileSync(path.join(root, '_redirects'), path.join(dist, '_redirects'));
+// Installable hosting companions; the app itself remains one inline HTML file.
+fs.copyFileSync(path.join(root, 'src/manifest.webmanifest'), path.join(dist, 'manifest.webmanifest'));
+fs.copyFileSync(path.join(root, '_headers'), path.join(dist, '_headers'));
+const { createHash } = require('node:crypto');
+const hash = createHash('sha256');
+for (const name of ['index.html', 'manifest.webmanifest', 'android-chrome-192x192.png', 'android-chrome-512x512.png', 'apple-touch-icon.png']) hash.update(fs.readFileSync(path.join(dist, name)));
+const worker = fs.readFileSync(path.join(root, 'src/service-worker.js'), 'utf8');
+hash.update(worker);
+fs.writeFileSync(path.join(dist, 'service-worker.js'), worker.replace('__BUILD_REVISION__', hash.digest('hex')));
 require('./check-build.cjs');

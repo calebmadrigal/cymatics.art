@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.6.0 — continuous and particle wave art
+Cymatics.art 3.7.0 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -17,9 +17,17 @@ npm run build
 npm run serve
 ```
 
-Open http://localhost:8000 after `npm run serve`. `./build_and_serve.sh` builds and serves in one step. For live development, use `npm run dev` (port 1234).
+Open http://localhost:8000 after `npm run serve`. `./build_and_serve.sh` builds and serves in one step. For live development, use `npm run dev` (port 1234); service-worker registration is disabled in development to keep cached builds from interfering with live edits.
 
 `dist/index.html` is the complete, self-contained app: all JavaScript, GLSL, styles, and color-map data are embedded. Open it directly in a WebGL 2 browser, or copy it anywhere and use it offline. `npm run build` also copies all favicon sizes to `dist` and creates `dist/Cymatics.art.html`. The top-bar Download button omits the current configuration and particle state, producing an offline copy that opens with default settings. It names the file `Cymatics.art_<version>.html`, using the version from `package.json`.
+
+## Install as a Progressive Web App
+
+Serve the complete `dist/` directory over HTTPS (or localhost for testing). Supported browsers offer Install app or Add to Home Screen. The hosted app uses a manifest, the existing 192/512-pixel icons and Apple touch icon, and a service worker to cache a clean app shell after the first successful online load. Shared URLs restore their own settings offline; a fresh app launch opens the default scene. Save or share configurations you want to retain.
+
+The worker handles only the app’s entry pages and installation assets. Its content-derived build revision refreshes the offline cache after a deployment, removes only this app’s old caches within the same scope, and activates without reloading an open scene. `_headers` makes the worker and manifest revalidate on Cloudflare. Registration runs after page load and does not change the simulation loop.
+
+Download and Save HTML still create standalone files, with hosted PWA links omitted and no service-worker registration. Opening an HTML file directly works without the manifest, worker, or icon companion files. Those companions are needed only when serving the installable website.
 
 ## Deploy to Cloudflare
 
@@ -80,7 +88,7 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.6.0**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.7.0**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
 Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with both modes, the current settings, source playback history, and saved step. It omits particle cell snapshots and fast-forwards to the saved step when particle mode opens, resuming if it was playing. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 
@@ -137,7 +145,7 @@ python3 -m http.server 8173 --bind 127.0.0.1
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8173/dist/index.html node tests/unified.cjs
 ```
 
-Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `editor-ui.cjs` verifies Scene entry buttons, tabs/keyboard navigation, pending-edit Undo, draft cancellation, kernel persistence and narrow-screen layouts. `rules.cjs` verifies Advanced-only controls, both automaton presets, fixed-grid navigation, exact CPU/GPU generations, large neighbor-count rules, Share/HTML replay, mobile layout and Direct video frames. Unit tests in `rules.test.mjs` compare the Python preset with its exactly-one rule and check Game of Life blinkers, blocks and gliders. `scene.cjs` covers the v3.5 particle Scene workflow, all drawing categories, shape roles, draft cancellation/Undo, Basic/Advanced speed controls, mobile layout, offline persistence and square/hex-cell CPU/GPU parity. `scene-cells.cjs` checks square/hex cell placement, repeated updates, Undo/Cancel/Apply, pan, dense grids and mobile taps. `scene-grid.test.mjs` verifies exact lattice geometry, active cells, assignment limits and visible-cell rendering. `save-html.cjs` checks configured HTML saving, offline restoration/re-saving, filenames, control visibility and disabled validation fields. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
+Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `pwa.cjs` verifies browser installability, offline shared URLs, subdirectory scopes, cache updates without scene resets, and offline downloads. `pwa.test.mjs` checks cache isolation and request routing. `editor-ui.cjs` verifies Scene entry buttons, tabs/keyboard navigation, pending-edit Undo, draft cancellation, kernel persistence and narrow-screen layouts. `rules.cjs` verifies Advanced-only controls, both automaton presets, fixed-grid navigation, exact CPU/GPU generations, large neighbor-count rules, Share/HTML replay, mobile layout and Direct video frames. Unit tests in `rules.test.mjs` compare the Python preset with its exactly-one rule and check Game of Life blinkers, blocks and gliders. `scene.cjs` covers the v3.5 particle Scene workflow, all drawing categories, shape roles, draft cancellation/Undo, Basic/Advanced speed controls, mobile layout, offline persistence and square/hex-cell CPU/GPU parity. `scene-cells.cjs` checks square/hex cell placement, repeated updates, Undo/Cancel/Apply, pan, dense grids and mobile taps. `scene-grid.test.mjs` verifies exact lattice geometry, active cells, assignment limits and visible-cell rendering. `save-html.cjs` checks configured HTML saving, offline restoration/re-saving, filenames, control visibility and disabled validation fields. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
 
 ≈ Built by [Caleb Madrigal](https://gods.art) ≈
 
