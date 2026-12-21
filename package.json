@@ -24,7 +24,7 @@
     }
   },
   "name": "cymatics-art",
-  "version": "3.7.0",
+  "version": "3.8.2",
   "private": true,
   "description": "Continuous and particle wave art with reflecting boundaries \u2014 a single-file web app",
   "scripts": {
@@ -35,6 +35,8 @@
     "deploy": "wrangler deploy",
     "deploy:check": "wrangler deploy --dry-run",
     "prebuild": "node scripts/generate-favicons.cjs",
-    "postbuild": "node scripts/package-assets.cjs"
+    "postbuild": "node scripts/package-assets.cjs",
+    "dev:cloudflare": "node cloudflare/local.mjs",
+    "deploy:pages": "wrangler pages deploy dist --project-name cymatics-art --branch main"
   }
 }

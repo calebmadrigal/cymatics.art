@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.7.0 — continuous and particle wave art
+Cymatics.art 3.8.2 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -29,33 +29,29 @@ The worker handles only the app’s entry pages and installation assets. Its con
 
 Download and Save HTML still create standalone files, with hosted PWA links omitted and no service-worker registration. Opening an HTML file directly works without the manifest, worker, or icon companion files. Those companions are needed only when serving the installable website.
 
-## Deploy to Cloudflare
+## Cloudflare hosting and short links
 
-The repository supports the **Workers → Create application → Connect a repository** flow using Workers Static Assets. `wrangler.jsonc` points Cloudflare at the Parcel output in `dist`; no server-side Worker script is needed.
+The production website remains on Cloudflare Pages (`cymatics-art`, branch `main`). A separate Worker, also named `cymatics-art`, handles only `/api/links` and `/s/*` on `cymatics.art` and `www.cymatics.art`. Its `cymatics_db` binding points to the dedicated **cymatics-art** D1 database. FuzzyGraph uses a separate database and Worker.
 
-Push the configuration and package changes to the repository, then use these Cloudflare Workers build settings:
+Share automatically creates `https://cymatics.art/s/<share_id>` links while online on the production website. The Worker stores the full share path and returns an anonymous 12-character code; repeated identical paths reuse their code. Opening a code redirects to the existing configuration URL, preserving both modes, playback settings and deterministic particle replay. Codes do not expire. New records include the creator’s public IP when available and UTC creation time, kept in D1 and omitted from API responses.
 
-| Setting | Value |
-| --- | --- |
-| Worker name | `cymatics-art` (matches `wrangler.jsonc`) |
-| Root directory | Repository root |
-| Build command | `npm run build` |
-| Deploy command | `npm run deploy` |
-| Node.js | 22 or newer |
+**Use full link** switches to the self-contained URL. Full URLs are used automatically offline, in downloaded HTML files, or when shortening fails/times out. Short links need an online lookup. The service follows FuzzyGraph’s size limits (12,000 characters in the destination and a 16,000-byte request body); larger configurations fall back to the full URL. The API validates same-origin creation and only accepts Cymatics.art configuration URLs, never arbitrary redirect destinations. Sharing is the only frontend operation that calls the backend; the simulation loop is unaffected.
 
-For local validation without publishing:
+Build and deploy:
 
 ```sh
-npm ci
+npm test
 npm run build
+npx wrangler d1 migrations apply cymatics-art --remote
 npm run deploy:check
+npm run deploy
+npm run deploy:pages
 ```
 
-For a manual deployment after building, use `npm run deploy` and authenticate with Cloudflare when prompted. Configure the `cymatics.art` custom domain in Cloudflare after deployment.
+`npm run deploy` publishes the backend Worker and its narrow routes. `npm run deploy:pages` publishes the frontend to the existing Pages project. Pages Git integration can also build `main` using `npm run build` with output `dist`. The root Wrangler file configures the backend; Pages uses its existing project settings and the explicit upload directory.
 
-Cloudflare **Pages** is a separate setup flow. For Pages Git integration, select framework preset **None**, build command `npm run build`, and build output directory `dist`. The Workers configuration in this repository is intended for the Workers setup screen.
+For a local preview with short links and real local D1, run `npm run dev:cloudflare` and open Wrangler’s localhost URL. This builds a hosted preview under the ignored `.wrangler/local-short-links/` directory, enables short links only in that preview, and applies migrations to local D1. Local links/data stay on your computer. Plain `npm run serve`, `npm run dev`, and downloaded HTML use full links.
 
-Official references: [Workers Static Assets configuration](https://developers.cloudflare.com/workers/static-assets/binding/) and [Pages Git integration](https://developers.cloudflare.com/pages/get-started/git-integration/).
 
 ## Favicon artwork
 
@@ -65,7 +61,7 @@ Official references: [Workers Static Assets configuration](https://developers.cl
 
 The **Particles / Continuous** switch sits beside Download in the top bar. Both modes share the source list, position preview, boundary and color controls, camera navigation, fullscreen, dialogs, file handling, and video encoder. Each mode remembers its own settings and camera; switching away freezes its animation, and switching back resumes its existing state. The default mode is Particles, with the selector on the left.
 
-- **Controls:** Basic/Advanced changes visibility without changing the simulation. Particle Speed sits below the Scene buttons and controls the entire simulation. Speed uses a slider in both detail levels; Phase steps is shown only in Advanced mode. Click a displayed number to enter an exact value. Smoothing and Fuzzy Level use the same exact-value editor. Basic particle mode hides Starting Values, Source radius and Cell Rules. Detailed color adjustments are Advanced in both modes.
+- **Controls:** Basic/Advanced changes visibility without changing the simulation. Particle Speed sits below the Scene buttons and controls the entire simulation. Speed uses a slider in both detail levels; Phase steps is shown only in Advanced mode. Click any numeric slider value to enter an exact number. Basic particle mode hides Starting Values, Source radius and Cell Rules. Detailed color adjustments are Advanced in both modes.
 - **Scene (Particles):** the thumbnail shows sources, walls and starting values. The **Wave Sources**, **Walls** and **Starting Values** buttons open the matching tab in one draft editor; Starting Values is Advanced-only. Clicking or keyboard-activating the thumbnail reopens the last tab. Tabs support arrow-key navigation. Other categories stay visible but faded. Choose existing elements in the list to edit them. Point, Line, Freehand and Shape place new elements, with a separate shape chooser. Wave Sources and Starting Values default to Point at the far left; Walls defaults to Shape at the far left. Pan sits beside the zoom controls. All shape outlines, including Heart, are available in every category. Sources and starting values are evenly sampled around shapes; freehand uses adjustable spacing. Closed walls offer **Limit simulation to inside** in Additional wall options. The inactive exterior is shaded; choosing a different limiting wall retains the previous wall. A pentagram can sit inside a hexagon. The saved enclosure schema remains compatible. The inspector distinguishes selected elements from new placements. Source rotation/footprint, Reflection power, grid size, wall appearance and default starting value remain available. Undo restores draft changes; Clear affects the current tab. Apply includes pending selected edits, commits once and restarts Step 0; Cancel/Escape preserves the simulation.
 - **Wave Sources (Continuous):** the list supports single, circle, line and freehand arrangements with the existing Add/Edit/Remove controls. Particle sources are managed in Scene. Both modes allow up to 32 sources, including an empty list.
 - **Continuous:** sinc, sine, square, sawtooth, and triangle sources; `+`, `-`, `*`, `/` combine operators; Fixed or Animated phase, Steps, Speed, Fuzzy Level, and budgeted reflected paths. Phase = global phase × Phase Multiplier + Phase Offset.
@@ -88,19 +84,21 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.7.0**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.8.2**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
 Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with both modes, the current settings, source playback history, and saved step. It omits particle cell snapshots and fast-forwards to the saved step when particle mode opens, resuming if it was playing. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
+
+In particle mode, Share and every Save format offer an optional **Start at Step**. It defaults to the displayed step when the dialog opens; **0** starts from the initial arrangement. Leave it blank to use the captured step. Earlier or later steps reconstruct the simulation, including recorded source playback history, without changing the live state. PNG/JSON store the selected state; HTML/share links replay to it when opened.
 
 PNG and JSON preserve both modes, including particle displacement, velocity, simulation step, and source-clock history. App (HTML) and Share include both modes without the grid snapshot; particle mode replays from the beginning to the saved step. Older HTML files with embedded cell snapshots remain readable. Old continuous and particle JSON, PNG, offline configuration, and `resonators_list` links remain readable. The old `/particles` deployment is no longer a separate app; `_redirects` routes its URLs to the main loader, which selects the mode from the saved configuration.
 
 ### Video
 
-MP4 is preferred when the browser encoder supports it, with WebM and live-recording fallbacks. Both use the shared save modal's resolution and FPS controls. Continuous videos select a number of full phase cycles, sampled with equal phase increments including the loop seam and without a duplicated endpoint. Particle videos select a frame count and an absolute starting frame: **1 means Step 0**, from the initial arrangement. Each output frame advances one simulation step, independently of live playback speed. Export uses a separate renderer and preserves the live simulation.
+MP4 is preferred when the browser encoder supports it, with WebM and live-recording fallbacks. Both use the shared save modal's resolution and FPS controls. Continuous videos select a number of full phase cycles, sampled with equal phase increments including the loop seam and without a duplicated endpoint. Particle videos select a frame count and an absolute **Start at Step**: **0 means the initial state**, from the initial arrangement. Each output frame advances one simulation step, independently of live playback speed. Export uses a separate renderer and preserves the live simulation.
 
-**Find seamless loop** is available in particle video options. It runs a separate simulation from Step 0, including recorded source pause/resume history. Source frequencies and phase multipliers establish candidate periods; unforced motion uses state fingerprints to propose candidates. Candidates must repeat displacement and velocity over several cycles, then pass a full-cycle GPU comparison and rendered color checks. Static results, numeric saturation, and unsuccessful searches are reported without changing Starting frame or Frames.
+**Find seamless loop** is available in particle video options. It runs a separate simulation from Step 0, including recorded source pause/resume history. Source frequencies and phase multipliers establish candidate periods; unforced motion uses state fingerprints to propose candidates. Candidates must repeat displacement and velocity over several cycles, then pass a full-cycle GPU comparison and rendered color checks. Static results, numeric saturation, and unsuccessful searches are reported without changing Start at Step or Frames.
 
-Progress and Cancel search remain available throughout the search. Search settings bound maximum loop length, simulated work, elapsed time, and match quality. A found loop plays in a preview; **Use loop** fills its absolute Starting frame and Frames, excludes the repeated endpoint, and caches its verified initial state for export. Automatic color scaling can be locked for the loop while preserving manual overrides. Changing export dimensions, crop, margin, or frame selection discards the result. MP4/WebM export still uses the shared video encoder.
+Progress and Cancel search remain available throughout the search. Search settings bound maximum loop length, simulated work, elapsed time, and match quality. A found loop plays in a preview; **Use loop** fills its absolute Start at Step and Frames, excludes the repeated endpoint, and caches its verified initial state for export. Automatic color scaling can be locked for the loop while preserving manual overrides. Changing export dimensions, crop, margin, or frame selection discards the result. MP4/WebM export still uses the shared video encoder.
 
 Videos include `cymatics.art` source metadata. Keep the tab visible while exporting. Cancel export or close the dialog to stop. Exports are limited to five minutes, 4096 px per output side, 12 megapixels, and a 512 MB buffer.
 
@@ -145,7 +143,7 @@ python3 -m http.server 8173 --bind 127.0.0.1
 PLAYWRIGHT_MODULE=/absolute/path/to/playwright APP_URL=http://127.0.0.1:8173/dist/index.html node tests/unified.cjs
 ```
 
-Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `pwa.cjs` verifies browser installability, offline shared URLs, subdirectory scopes, cache updates without scene resets, and offline downloads. `pwa.test.mjs` checks cache isolation and request routing. `editor-ui.cjs` verifies Scene entry buttons, tabs/keyboard navigation, pending-edit Undo, draft cancellation, kernel persistence and narrow-screen layouts. `rules.cjs` verifies Advanced-only controls, both automaton presets, fixed-grid navigation, exact CPU/GPU generations, large neighbor-count rules, Share/HTML replay, mobile layout and Direct video frames. Unit tests in `rules.test.mjs` compare the Python preset with its exactly-one rule and check Game of Life blinkers, blocks and gliders. `scene.cjs` covers the v3.5 particle Scene workflow, all drawing categories, shape roles, draft cancellation/Undo, Basic/Advanced speed controls, mobile layout, offline persistence and square/hex-cell CPU/GPU parity. `scene-cells.cjs` checks square/hex cell placement, repeated updates, Undo/Cancel/Apply, pan, dense grids and mobile taps. `scene-grid.test.mjs` verifies exact lattice geometry, active cells, assignment limits and visible-cell rendering. `save-html.cjs` checks configured HTML saving, offline restoration/re-saving, filenames, control visibility and disabled validation fields. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
+Optionally set `CHROMIUM_PATH`, `FFPROBE_PATH`, and `FFMPEG_PATH`. Browser suites write screenshots and downloads into temporary directories. `cloudflare.test.mjs` verifies SQL migrations, link deduplication, private metadata and request validation using Node’s SQLite API. `short-links.cjs` checks the frontend with the real Worker and SQLite over HTTP, redirects/replay, cancellation, fallbacks, mobile layout and HTML downloads. These checks require Node 22.13 or newer. `pwa.cjs` verifies browser installability, offline shared URLs, subdirectory scopes, cache updates without scene resets, and offline downloads. `pwa.test.mjs` checks cache isolation and request routing. `editor-ui.cjs` verifies Scene entry buttons, tabs/keyboard navigation, pending-edit Undo, draft cancellation, kernel persistence and narrow-screen layouts. `rules.cjs` verifies Advanced-only controls, both automaton presets, fixed-grid navigation, exact CPU/GPU generations, large neighbor-count rules, Share/HTML replay, mobile layout and Direct video frames. Unit tests in `rules.test.mjs` compare the Python preset with its exactly-one rule and check Game of Life blinkers, blocks and gliders. `scene.cjs` covers the v3.5 particle Scene workflow, all drawing categories, shape roles, draft cancellation/Undo, Basic/Advanced speed controls, mobile layout, offline persistence and square/hex-cell CPU/GPU parity. `scene-cells.cjs` checks square/hex cell placement, repeated updates, Undo/Cancel/Apply, pan, dense grids and mobile taps. `scene-grid.test.mjs` verifies exact lattice geometry, active cells, assignment limits and visible-cell rendering. `save-html.cjs` checks configured HTML saving, offline restoration/re-saving, filenames, control visibility and disabled validation fields. `unified.cjs` checks mode switching, both-mode state, all source arrangements, older files, Share, and offline operation. `browser.cjs`, `reflections.cjs`, `video.cjs`, `crop-margin.cjs`, `export-controls.cjs`, `dialogs-icons.cjs`, `fullscreen.cjs`, and `preview-aspect.cjs` cover the continuous renderer and shared UI. `particles-browser.cjs`, `particles-hex.cjs`, `particles-stars.cjs`, and `particles-video-start.cjs` preserve the particle-specific GPU, lattice, boundary, large-grid, and frame-selection checks. `walls.cjs` covers the wall editor, mobile drawing, persistence, CPU/GPU wall reflection parity and rendering; `loops.cjs` also checks loop finding and video export with interior walls.
 
 ≈ Built by [Caleb Madrigal](https://gods.art) ≈
 

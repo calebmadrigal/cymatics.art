@@ -421,6 +421,14 @@ Move the speed slider to Scene section (below Wave Sources, Walls, and Starting 
 Add necessary additions to make Cymatics.art a Progressive Web App. Bump to version 3.7.0.
 
 
+## Prompt 57 (executed on ChatGPT Sol 6.1 on 2026-12-18)
 
+I want to add the same style short share links to cymatics.art (/Users/caleb/Repos/cymatics.art) as fuzzygraph.com now has. This involves setting up a new d1, and a new worker. Make these changes (based on the fuzzygraph changes - /Users/caleb/Repos/fuzzygraph). Share links should be in the form https://cymatics.art/s/share_id. Bump to version 3.8.0.
+
+
+
+TODO:
+* Examples page
+    - Hexagon with single source at 10% duty cycle
 
 

@@ -127,6 +127,7 @@ test('video starting frames count from Step 0 regardless of the live state',()=>
     const plan=video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:11});assert.equal(plan.startStep,10);assert.equal(plan.totalFrames,12);assert.equal(plan.duration,.5);
     for(const startFrame of [0,-1,1.5,Infinity,1e9+1])assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame}));
     assert.throws(()=>video_plan(cfg,{width:320,height:240,fps:24,frames:12,startFrame:1e9}));
+    assert.equal(video_plan(cfg,{width:320,height:240,fps:24,frames:1,startFrame:1e9+1}).startStep,1e9);
 });
 
 

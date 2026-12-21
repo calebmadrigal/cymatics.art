@@ -1,0 +1,44 @@
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http'),{pathToFileURL}=require('node:url'),{DatabaseSync}=require('node:sqlite');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+(async()=>{
+ const {default:worker}=await import('../cloudflare/worker.mjs'),{default_document}=await import('../src/js/settings.js'),{version}=require('../package.json');
+ const output=await fs.mkdtemp(path.join(os.tmpdir(),'cymatics-short-')),root=path.resolve(__dirname,'../dist'),sqlite=new DatabaseSync(':memory:');
+ for(const name of ['0001_short_links','0002_short_link_metadata'])sqlite.exec(await fs.readFile(path.resolve(__dirname,'../cloudflare/migrations',name+'.sql'),'utf8'));
+ const statement=(sql,values=[])=>({bind:(...args)=>statement(sql,args),all:()=>({results:sqlite.prepare(sql).all(...values)}),first:()=>sqlite.prepare(sql).get(...values)});
+ const env={cymatics_db:{prepare:statement,batch(statements){sqlite.exec('BEGIN');try{const results=statements.map(s=>s.all());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}},ASSETS:{async fetch(request){
+  try{const pathname=new URL(request.url).pathname,file=path.resolve(root,'.'+pathname);if(!file.startsWith(root+path.sep))return new Response('Not found',{status:404});let data=await fs.readFile(file);if(file.endsWith('.html'))data=Buffer.from(data.toString().replace(/<meta\s+name=["']?cymatics-online["']?[^>]*>/i,'<meta name="cymatics-online" content="enabled">'));return new Response(data,{headers:{'Content-Type':file.endsWith('.html')?'text/html':file.endsWith('.js')?'application/javascript':file.endsWith('.webmanifest')?'application/manifest+json':'image/png'}});}catch{return new Response('Not found',{status:404});}
+ }}};
+ let calls=0,delay=300,failure=false;
+ const server=http.createServer(async(req,res)=>{try{const chunks=[];for await(const chunk of req)chunks.push(chunk);const url='http://'+req.headers.host+req.url;if(req.url==='/api/links'){calls++;if(delay)await new Promise(r=>setTimeout(r,delay));if(failure){res.writeHead(503);res.end();return;}}
+  const request=new Request(url,{method:req.method,headers:req.headers,...(chunks.length?{body:Buffer.concat(chunks)}:{})}),response=await worker.fetch(request,env);res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+ }catch(error){console.error(error);res.writeHead(500);res.end();}});await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin='http://127.0.0.1:'+server.address().port;
+ const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});const errors=[];
+ try{
+  const context=await browser.newContext({viewport:{width:1120,height:880},acceptDownloads:true,serviceWorkers:'block'}),page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));const doc=default_document();Object.assign(doc.particles,{playing:false,step:5,sourcesPlaying:false,gridWidth:32,gridHeight:32});doc.continuous.phaseMode='fixed';
+  await page.goto(origin+'/?config='+encodeURIComponent(JSON.stringify(doc)));await page.waitForFunction(()=>document.getElementById('renderStatus').textContent==='Step: 5');assert.equal(calls,0);
+  async function open(){if(!await page.locator('#showShareButton').isVisible())await page.locator('#mobileMenuButton').click();await page.locator('#showShareButton').click();}
+  async function short(){await page.waitForFunction(()=>{try{const url=new URL(document.getElementById('shareURL').value);return url.origin===location.origin&&/^\/s\/[a-f0-9]{12}$/.test(url.pathname);}catch{return false;}});return page.locator('#shareURL').inputValue();}
+  async function close(){await page.locator('#shareModal .close-modal').click();}
+  await open();assert.equal(await page.locator('#copyShareButton').isDisabled(),true);const url=await short();assert.equal(await page.locator('#copyShareButton').isEnabled(),true);assert.equal(sqlite.prepare('SELECT count(*) AS n FROM short_links').get().n,1);
+  await page.locator('#useFullShareLink').click();const full=await page.locator('#shareURL').inputValue(),saved=JSON.parse(new URL(full).searchParams.get('config'));assert.equal(saved.particles.step,5);assert.equal(saved.particles.playing,false);assert.equal(saved.mode,'particles');assert.equal(saved.continuous.phaseMode,'fixed');await close();
+  await open();assert.equal(await short(),url);await close();assert.equal(sqlite.prepare('SELECT count(*) AS n FROM short_links').get().n,1);
+  await open();assert.equal(await page.locator('#shareStartStep').inputValue(),'5');await short();
+  await page.locator('#shareStartStep').fill('0');await page.waitForFunction(old=>{const value=document.getElementById('shareURL').value;return value&&value!==old&&value.includes('/s/');},url);const zeroURL=await short();
+  const zeroPath=sqlite.prepare('SELECT path FROM short_links WHERE id=?').get(new URL(zeroURL).pathname.split('/').at(-1)).path,zeroCfg=JSON.parse(new URL(zeroPath,origin).searchParams.get('config'));
+  assert.equal(zeroCfg.particles.step,0);assert.equal(zeroCfg.particles.sourceStep,0);assert.equal(zeroCfg.particles.sourcesPlaying,false);
+  await page.locator('#shareStartStep').fill('-1');assert.equal(await page.locator('#copyShareButton').isDisabled(),true);assert.match(await page.locator('#shareStatus').textContent(),/whole number/);
+  await page.locator('#shareStartStep').fill('');assert.equal(await short(),url);assert.equal(await page.locator('#renderStatus').textContent(),'Step: 5');await close();
+  await open();assert.equal(await page.locator('#shareStartStep').inputValue(),'5');await short();
+  // Retargeting while shortening is pending must not restore the old step's URL.
+  delay=1000;await page.locator('#shareStartStep').fill('3');await new Promise(r=>setTimeout(r,350));await page.locator('#shareStartStep').fill('0');delay=0;assert.equal(await short(),zeroURL);await new Promise(r=>setTimeout(r,1100));assert.equal(await page.locator('#shareURL').inputValue(),zeroURL);await close();
+  const restored=await context.newPage();restored.on('pageerror',e=>errors.push(e.message));await restored.goto(origin+new URL(url).pathname);await restored.waitForFunction(()=>document.getElementById('renderStatus').textContent==='Step: 5');assert.equal(new URL(restored.url()).searchParams.get('config'),new URL(full).searchParams.get('config'));await restored.close();
+  await context.setOffline(true);const before=calls;await open();assert.match(await page.locator('#shareURL').inputValue(),/\?config=/);assert.equal(calls,before);await close();await context.setOffline(false);
+  failure=true;await open();await page.waitForFunction(()=>document.getElementById('shareURL').value.includes('?config='));assert.equal(await page.locator('#copyShareButton').isEnabled(),true);await close();failure=false;
+  // Closing a pending request and reopening in another mode cannot show a stale URL.
+  delay=1200;await open();await page.keyboard.press('Escape');await page.locator('#modeToggle').click();delay=0;await open();const continuous=await short();assert.equal(await page.locator('#shareStartStepField').isVisible(),false);assert.notEqual(continuous,url);await new Promise(r=>setTimeout(r,1400));assert.equal(await page.locator('#shareURL').inputValue(),continuous);await close();
+  await page.setViewportSize({width:390,height:844});await open();await short();assert.ok(await page.locator('#shareModal').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.screenshot({path:path.join(output,'share-mobile.png')});await close();await page.setViewportSize({width:1120,height:880});
+  const event=page.waitForEvent('download');await page.locator('#downloadAppButton').click();const item=await event,file=path.join(output,item.suggestedFilename());assert.equal(item.suggestedFilename(),`Cymatics.art_${version}.html`);await item.saveAs(file);
+  const local=await context.newPage();local.on('pageerror',e=>errors.push(e.message));await context.setOffline(true);await local.goto(pathToFileURL(file).href);await local.waitForFunction(()=>document.getElementById('renderStatus').textContent.startsWith('Step:'));await local.locator('#showShareButton').click();assert.match(await local.locator('#shareURL').inputValue(),/\?config=/);await local.close();await context.close();assert.deepEqual(errors,[]);
+  console.log('PASS real Worker/SQLite redirects, automatic short links, deduplication, both-mode replay, full/offline/error fallbacks, stale-request cancellation, mobile and standalone HTML');console.log('Artifacts:',output);
+ }finally{await browser.close();server.closeAllConnections();await new Promise(r=>server.close(r));sqlite.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

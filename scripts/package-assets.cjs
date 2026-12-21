@@ -4,6 +4,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const dist = path.join(root, 'dist');
 fs.mkdirSync(path.join(dist, 'images'), { recursive: true });
+for (const directory of [dist, path.join(dist, 'images')]) fs.rmSync(path.join(directory, '.DS_Store'), { force: true });
 for (const name of fs.readdirSync(path.join(root, 'images'))) {
     if (!/^(favicon(?:-\d+x\d+\.png|\.ico)|apple-touch-icon\.png|android-chrome-\d+x\d+\.png)$/.test(name)) continue;
     fs.copyFileSync(path.join(root, 'images', name), path.join(dist, 'images', name));
