@@ -426,6 +426,10 @@ Add necessary additions to make Cymatics.art a Progressive Web App. Bump to vers
 I want to add the same style short share links to cymatics.art (/Users/caleb/Repos/cymatics.art) as fuzzygraph.com now has. This involves setting up a new d1, and a new worker. Make these changes (based on the fuzzygraph changes - /Users/caleb/Repos/fuzzygraph). Share links should be in the form https://cymatics.art/s/share_id. Bump to version 3.8.0.
 
 
+## Prompt 58 (executed on ChatGPT Sol 6.1 on 2026-12-21)
+
+Add text input capabilities to the other sliders in cymatics.art (such as Color start, hue shift, saturation, and luminosity) like the fuzzy level has. Bump to v3.8.2.
+
 
 TODO:
 * Examples page
