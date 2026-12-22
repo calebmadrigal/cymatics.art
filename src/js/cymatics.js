@@ -112,7 +112,7 @@ export function validate_config(input) {
     number(cfg.xCenter, 'Center X'); number(cfg.yCenter, 'Center Y');
     number(cfg.yHeight, 'View height', 0.0001, 100000);
     for (const key of ['minOverride', 'maxOverride']) {
-        if (cfg[key] !== null) number(cfg[key], key, 0, 1e20);
+        if (cfg[key] !== null) number(cfg[key], key, key === 'minOverride' ? -1e20 : 0, 1e20);
     }
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     number(cfg.boundaryBorderWidth, 'Boundary Border Width', 0, Number.MAX_VALUE);
@@ -244,13 +244,14 @@ export function phase_at_step(step, steps) {
 
 
 export function sample_range(scene, cfg, width, height) {
-    let min = Infinity, max = 0;
+    const signed = cfg.minOverride < 0;
+    let min = Infinity, max = signed ? -Infinity : 0;
     for (let y = 0; y < 24; y++) for (let x = 0; x < 32; x++) {
         const p = screen_to_world((x + 0.5) * width / 32, (y + 0.5) * height / 24, width, height, cfg);
         const value = evaluate_field(p, scene, cfg);
         if (value === null || !Number.isFinite(value)) continue;
-        const magnitude = Math.abs(value);
-        min = Math.min(min, magnitude); max = Math.max(max, magnitude);
+        const sample = signed ? value : Math.abs(value);
+        min = Math.min(min, sample); max = Math.max(max, sample);
     }
     if (!Number.isFinite(min)) min = 0;
     return { min, max: Math.max(max, min + 1e-6) };

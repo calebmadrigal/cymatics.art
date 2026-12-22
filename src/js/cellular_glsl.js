@@ -233,6 +233,9 @@ float outer_border_distance(vec2 p) {
     return inside_star(p)?distance:-distance;
 }
 float value_at(ivec2 p) { return active_cell(p)>.5?texelFetch(uState,p,0).r:0.; }
+float signed_power(float value, float power) {
+    return sign(value) * pow(abs(value), power);
+}
 void main() {
     vec2 pixel=(gl_FragCoord.xy-uResolution/2.)*uHeight/uResolution.y;
     float c=cos(uRotation),s=sin(uRotation);
@@ -250,9 +253,10 @@ void main() {
         if(f.x+f.y<=1.)bilinear=(1.-f.x-f.y)*value_at(axial_cell(a))+f.x*value_at(axial_cell(a+ivec2(1,0)))+f.y*value_at(axial_cell(a+ivec2(0,1)));
         else bilinear=(f.x+f.y-1.)*value_at(axial_cell(a+ivec2(1,1)))+(1.-f.y)*value_at(axial_cell(a+ivec2(1,0)))+(1.-f.x)*value_at(axial_cell(a+ivec2(0,1)));
     }
-    float value=abs(mix(value_at(nearCell),bilinear,uSmoothing));
-    float power=mix(1.,.2,uSmoothing), lo=pow(uRange.x,power), hi=pow(uRange.y,power);
-    float t=clamp((pow(value,power)-lo)/max(1.e-8,hi-lo),0.,1.);
+    float value=mix(value_at(nearCell),bilinear,uSmoothing);
+    if(uRange.x>=0.)value=abs(value);
+    float power=mix(1.,.2,uSmoothing), lo=signed_power(uRange.x,power), hi=signed_power(uRange.y,power);
+    float t=clamp((signed_power(value,power)-lo)/max(1.e-8,hi-lo),0.,1.);
     vec3 color=solid_wall_color(texture(uColormap,vec2(t,.5)).rgb,uBorder,wallDistance,pixelSize,uBorderWidth);
     result=boundary_color(color,uBackground,uBorder,distance,pixelSize,uBorderWidth,uTransparent);
 }`;
@@ -301,7 +305,7 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
     const vao=gl.createVertexArray(); gl.bindVertexArray(vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
     let analysis=null;
     function analyzer(){return analysis||(analysis=create_analysis(gl,domain.width,domain.height));}
-    let textures=[], buffers=[], domainTexture, kernelTexture, interiorTexture, interiorWidth=1, colorTexture=gl.createTexture(), domain, cfg, step=0, sourceStep=0, current=0, previousColors='', cachedRange=null,cachedState=null,remapProgram=null,domainView=null,domainHistory=[],domainEventIndex=0;
+    let textures=[], buffers=[], domainTexture, kernelTexture, interiorTexture, interiorWidth=1, colorTexture=gl.createTexture(), domain, cfg, step=0, sourceStep=0, current=0, previousColors='', cachedRange=null,cachedRangeSigned=false,cachedState=null,remapProgram=null,domainView=null,domainHistory=[],domainEventIndex=0;
     function bind(unit,texture,linear=false) {
         gl.activeTexture(gl.TEXTURE0+unit); gl.bindTexture(gl.TEXTURE_2D,texture);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,linear?gl.LINEAR:gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,linear?gl.LINEAR:gl.NEAREST);
@@ -431,16 +435,21 @@ export function create_system(canvas,{ transparentOutside=false }={}) {
             if(cachedState)return cachedState[index*4];
             const pixel=new Float32Array(4);gl.bindFramebuffer(gl.FRAMEBUFFER,buffers[current]);gl.readPixels(cell.x,cell.y,1,1,gl.RGBA,gl.FLOAT,pixel);gl.bindFramebuffer(gl.FRAMEBUFFER,null);return pixel[0];
         },
-        range() {
-            if(!cachedRange) {
-                const state=cachedState=read(); let min=Infinity,max=0;
-                for(let i=0;i<domain.mask.length;i++) if(domain.mask[i]) { const value=Math.abs(state[i*4]); min=Math.min(min,value); max=Math.max(max,value); }
-                cachedRange={ min:Number.isFinite(min)?min:0,max:Math.max(max,1e-6) };
+        range(signed=cfg.minOverride<0) {
+            if(!cachedRange||cachedRangeSigned!==signed) {
+                const state=cachedState??(cachedState=read());
+                let min=Infinity,max=signed?-Infinity:0;
+                for(let i=0;i<domain.mask.length;i++) if(domain.mask[i]) {
+                    const value=signed?state[i*4]:Math.abs(state[i*4]);
+                    min=Math.min(min,value);max=Math.max(max,value);
+                }
+                cachedRange={ min:Number.isFinite(min)?min:0,max:signed?(Number.isFinite(max)?max:0):Math.max(max,1e-6) };
+                cachedRangeSigned=signed;
             }
             return cachedRange;
         },
         draw(view) {
-            const range=system.range(), u=common(displayProgram);
+            const range=system.range(view.minOverride<0), u=common(displayProgram);
             const colorKey=JSON.stringify([view.colorMap,view.reverseColor,view.invertColor,view.colorCycles,view.colorStart,view.hueShiftDegrees,view.saturationPercent,view.luminosityPercent]);
             if(colorKey!==previousColors) {
                 const color=getMatplotlibColormap(0,1,view.colorMap,view.reverseColor,view.invertColor,view.colorCycles,view.colorStart,1,view.hueShiftDegrees,view.saturationPercent,view.luminosityPercent), lut=new Uint8Array(2048*4);

@@ -1,6 +1,6 @@
 # cymatics.art
 
-Cymatics.art 3.8.2 — continuous and particle wave art
+Cymatics.art 3.8.3 — continuous and particle wave art
 
 
 A Single-File Web App inspired by [FuzzyGraph](https://fuzzygraph.com), with continuous wave interference and cellular particle simulations in one shared interface. Both use reflecting boundaries, individual wave sources, and GLSL rendering. The canonical share URL is https://cymatics.art.
@@ -73,7 +73,7 @@ The **Particles / Continuous** switch sits beside Download in the top bar. Both 
 - **Wall responses:** Advanced Cell Rules offers Reflect, Absorb or Fixed outside value. Fixed sampling returns the configured value outside the active region or across a wall, with no reflection or edge damping. Absorb attenuates values near boundaries; Reflect retains the existing reflection power. Direct grids stay fixed during pan, zoom, rotation and resize, including scenes without an enclosure. Rule-only edits retain that fixed lattice when restarting; grid/geometry changes rebuild it.
 - **Complete examples:** Load a complete example in the Cell Rules modal stages the rule, scene, grid and colors. Apply commits the replacement while retaining Play/Pause; Cancel leaves the current setup untouched. **Game of Life (B3/S23)** uses a fixed 96×96 square board, eight neighbors, Off/On 0/1, fixed-zero edges, and glider, blinker and block starting patterns. **hex_func27l.py** uses a 908×908 hex grid masked to radius 448 (603,457 active cells), seven raw weights of 1, 19 seeds of 900 at the origin and six axial directions at 20/40/60-cell spacing, and strict sums above 1000 resetting to 0. It uses fixed-zero edges and a central crop matching the original view closely. Both presets disable sources, use a crisp grayscale display, and can be edited afterward.
 
-- **View and Color:** Continuous Fuzzy Level or particle Smoothing, independent Min/Max Override, rotation, all FuzzyGraph color maps and adjustments, and Background Color. Overrides remain until explicitly changed. The coordinate readout also shows signed cell displacement in Particles or the wave equation value at the pointer in Continuous. Drag/pinch or use +/−, Home, and Go to coordinates. Fullscreen hides the sidebar and navigation; Escape exits. On mobile, the sidebar slides down.
+- **View and Color:** Continuous Fuzzy Level or particle Smoothing, independent Min/Max Override, rotation, all FuzzyGraph color maps and adjustments, and Background Color. Overrides remain until explicitly changed. A negative Min Override maps signed values to color, while a nonnegative or disabled Min Override maps magnitudes. The coordinate readout also shows signed cell displacement in Particles or the wave equation value at the pointer in Continuous. Drag/pinch or use +/−, Home, and Go to coordinates. Fullscreen hides the sidebar and navigation; Escape exits. On mobile, the sidebar slides down.
 - **Save:** one shared modal provides PNG, JSON, and video. Crop to boundary is a one-time button below Width and Height. It preserves the chosen Width and Height and fits the boundary by adjusting zoom and framing, with at least the requested pixel margin on each side. Width, Height, and Zoom (%) remain freely editable afterward; resolution presets retain the current output ratio. Zoom starts at the current main-view zoom (100% is the default view for that mode) and changes export framing without changing the live view. Margin is applied only when Crop to boundary is clicked. PNG backgrounds outside the crop are transparent; video uses Background Color.
 
 Each source is a JSON object in `waves_list`:
@@ -84,7 +84,7 @@ Each source is a JSON object in `waves_list`:
 
 ### Files, links, and compatibility
 
-New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.8.2**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
+New saves use one document with `app: "Cymatics.art"`, storage-schema `version: 2`, `mode: "continuous" | "particles"`, and separate `continuous` and `particles` settings objects. This schema version is independent of app version **3.8.3**. The former source-generator fields and the sidebar detail preference are omitted from new saves; each `waves_list` is authoritative.
 
 Save offers Image (PNG), Video, and App (HTML). App (HTML) saves a self-contained offline app with both modes, the current settings, source playback history, and saved step. It omits particle cell snapshots and fast-forwards to the saved step when particle mode opens, resuming if it was playing. The top-bar Download app button produces a clean copy with default settings. Choose a filename; image dimensions, crop, and video controls do not apply to HTML.
 

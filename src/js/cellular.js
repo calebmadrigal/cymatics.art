@@ -99,7 +99,7 @@ export function validate_config(input) {
     if (cfg.source_history.length && cfg.source_history.at(-1).playing !== cfg.sourcesPlaying) throw new Error('Source playback history must match its current mode.');
     if (!Object.hasOwn(input, 'sourceStep')) cfg.sourceStep = source_step_at(cfg, cfg.step);
     finite(cfg.sourceStep, 'Source step', 0, cfg.step, true);
-    for (const key of ['minOverride', 'maxOverride']) if (cfg[key] !== null) finite(cfg[key], key, 0, 1e20);
+    for (const key of ['minOverride', 'maxOverride']) if (cfg[key] !== null) finite(cfg[key], key, key === 'minOverride' ? -1e20 : 0, 1e20);
     if (cfg.minOverride !== null && cfg.maxOverride !== null && cfg.minOverride >= cfg.maxOverride) throw new Error('Min Override must be less than Max Override.');
     if (typeof cfg.backgroundColor !== 'string' || !/^#[0-9a-f]{6}$/i.test(cfg.backgroundColor)) throw new Error('Background Color must be a six-digit hex color.');
     finite(cfg.boundaryBorderWidth, 'Boundary Border Width', 0, Number.MAX_VALUE);

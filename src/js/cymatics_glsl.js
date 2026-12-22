@@ -82,7 +82,8 @@ float wave(float distanceToSource, vec4 data, vec4 info) {
     else value = 2.0 / 3.141592653589793 * asin(sin(angle));
     return data.z * value;
 }
-float transfer(float value) {
+float transfer(float value, bool signedValues) {
+    if (signedValues) return sign(value) * pow(abs(value), 0.01 * uFuzzy);
     return pow(max(0.0, value) + 1e-6, 0.01 * uFuzzy);
 }
 ${BOUNDARY_COLOR}
@@ -133,8 +134,9 @@ void main() {
     float t;
     if (uFuzzy < 1.0) t = abs(value) < 0.02 ? 1.0 : 0.0;
     else {
-        float lo = transfer(uRange.x), hi = transfer(uRange.y);
-        t = clamp((transfer(abs(value)) - lo) / max(1e-6, hi - lo), 0.0, 1.0);
+        bool signedValues = uRange.x < 0.0;
+        float lo = transfer(uRange.x, signedValues), hi = transfer(uRange.y, signedValues);
+        t = clamp((transfer(signedValues ? value : abs(value), signedValues) - lo) / max(1e-6, hi - lo), 0.0, 1.0);
     }
     vec3 color = texture(uColormap, vec2(t, 0.5)).rgb;
     float pixelSize = uHeight / uResolution.y;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TAU, default_config, generate_resonators, validate_config, validate_resonator, boundary_geometry, build_sources,
-    reflect_point, visible_source, inside_boundary, wave_value, evaluate_field, phase_at_step, screen_to_world, rotate_point, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions, config_with_patch } from '../src/js/cymatics.js';
+    reflect_point, visible_source, inside_boundary, wave_value, evaluate_field, sample_range, phase_at_step, screen_to_world, rotate_point, boundary_view_bounds, boundary_fully_visible, crop_view_config, linked_dimensions, config_with_patch } from '../src/js/cymatics.js';
 import { add_png_config, read_png_config } from '../src/js/png.js';
 const near = (a, b, tolerance = 1e-8) => assert.ok(Math.abs(a - b) < tolerance, `${a} ≠ ${b}`);
 
@@ -101,6 +101,14 @@ test('settings round trip and invalid imported inputs cannot reach rendering', (
     assert.deepEqual(validate_config(JSON.parse(JSON.stringify(cfg))),cfg);
     for (const patch of [{ radius: 0 }, { sides: 3.5 }, { steps: 0 }, { phase: TAU + .1 }, { speed: Infinity }, { numResonators: 100 }, { minOverride: 2, maxOverride: 1 }, { colorStart: -2 }]) assert.throws(() => validate_config({ ...cfg, ...patch }));
     assert.throws(()=>validate_resonator({ ...cfg.waves_list[0], x: '2' }));
+});
+
+test('continuous color range uses signed values when the minimum override is negative', () => {
+    const cfg=validate_config({...default_config(),boundary:'None',waves_list:[{x:0,y:0,frequency:0,amplitude:1,phase_offset:3*Math.PI/2,phase_multiplier:0,waveform:'sine'}]});
+    const scene=build_sources(cfg);
+    near(sample_range(scene,cfg,800,600).min,1);
+    const signed=sample_range(scene,{...cfg,minOverride:-2},800,600);
+    near(signed.min,-1);near(signed.max,-1,1e-5);
 });
 
 test('legacy source lists migrate without losing coordinates or wave settings', async () => {

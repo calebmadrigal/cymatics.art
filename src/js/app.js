@@ -334,12 +334,12 @@ $('restartButton').addEventListener('click',restart); $('resetSimulationButton')
 for (const key of ['minOverride', 'maxOverride']) {
     $(key + 'Toggle').addEventListener('click', () => {
         const enabled = config.get()[key] !== null;
-        const value = enabled ? null : sampledRange[key === 'minOverride' ? 'min' : 'max'];
+        const value = enabled ? null : key === 'minOverride' ? sampledRange.min : Math.max(0, sampledRange.max);
         try { update_config({ [key]: value }); } catch (error) { toast(error.message); }
     });
     $(key).addEventListener('change', () => {
         try {
-            if ($(key).value === '' || !$(key).checkValidity()) throw new Error('Enter a nonnegative override.');
+            if ($(key).value === '' || !$(key).checkValidity()) throw new Error($(key).validationMessage || 'Enter an override value.');
             update_config({ [key]: Number($(key).value) });
         } catch (error) { toast(error.message); $(key).value = config.get()[key] ?? ''; }
     });

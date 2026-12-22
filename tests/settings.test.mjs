@@ -25,6 +25,17 @@ test('unified document round trips both modes and state without former Basic con
     for(const invalid of [false,0,'',[]])assert.throws(()=>read_document(invalid));
     assert.throws(()=>read_document({...saved,continuous:{...saved.continuous,boundary:'Pentagram'}}));
 });
+test('negative color minimum overrides round trip in both modes',()=>{
+    const doc=default_document();
+    for(const mode of ['continuous','particles'])doc[mode].minOverride=-2.5;
+    const restored=read_document(JSON.parse(JSON.stringify(serialize_document('particles',doc))));
+    for(const mode of ['continuous','particles']){
+        assert.equal(restored[mode].minOverride,-2.5);
+        assert.throws(()=>read_document({...doc,[mode]:{...doc[mode],minOverride:-Infinity}}));
+        assert.throws(()=>read_document({...doc,[mode]:{...doc[mode],minOverride:1}}));
+        assert.throws(()=>read_document({...doc,[mode]:{...doc[mode],maxOverride:-1}}));
+    }
+});
 test('single, circular and line batches preserve wave parameters and use exact endpoints',()=>{
     const single=add_sources([], 'continuous','single',source);assert.deepEqual(single,[source]);
     const circle=add_sources(single,'continuous','circle',source,{count:4,radius:2,rotation:90});
